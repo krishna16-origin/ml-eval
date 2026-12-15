@@ -824,8 +824,15 @@
           </select>
         </div>
         <div>
-          <label class="block text-zinc-400 mb-1.5">Model identifier</label>
-          <input id="run-model" type="text" required value="llama-3.1-8b-lora-r16" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25" />
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-zinc-400">Models to evaluate</label>
+            <span id="run-model-count" class="text-zinc-500">0 selected</span>
+          </div>
+          <div id="run-model-options" class="max-h-40 overflow-y-auto space-y-1.5 bg-surface-input border border-white/[0.08] rounded-xl p-2.5">
+            <div class="text-zinc-500">Loading fetched models…</div>
+          </div>
+          <input id="run-model-manual" type="text" placeholder="Or enter a model ID manually" class="mt-2 w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25" />
+          <p class="text-[11px] text-zinc-500 mt-1">Select up to 3 fetched models. Each selected model creates its own evaluation run.</p>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -1324,10 +1331,63 @@
       }
     }
 
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>'"]/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+      }[char]));
+    }
+
+    function updateEvalModelCount() {
+      const selected = [...document.querySelectorAll('input[name="run-model"]:checked')];
+      document.getElementById('run-model-count').textContent = `${selected.length} selected`;
+      document.querySelectorAll('input[name="run-model"]').forEach(input => {
+        input.disabled = !input.checked && selected.length >= 3;
+      });
+    }
+
+    function renderEvaluationModels() {
+      const target = document.getElementById('run-model-options');
+      const models = APP.evaluationModels || [];
+      if (!models.length) {
+        target.innerHTML = '<div class="text-zinc-500">No fetched models available. Enter a model ID below.</div>';
+        updateEvalModelCount();
+        return;
+      }
+      target.innerHTML = models.map(model => `
+        <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.05] cursor-pointer">
+          <input type="checkbox" name="run-model" value="${escapeHtml(model.id)}" onchange="updateEvalModelCount()" class="accent-zinc-200" />
+          <span class="truncate text-zinc-200" title="${escapeHtml(model.id)}">${escapeHtml(model.label || model.id)}</span>
+          <span class="ml-auto text-[10px] text-zinc-600">${escapeHtml(model.provider || '')}</span>
+        </label>`).join('');
+      updateEvalModelCount();
+    }
+
+    async function loadEvaluationModels() {
+      const target = document.getElementById('run-model-options');
+      target.innerHTML = '<div class="text-zinc-500">Loading fetched models…</div>';
+      const providers = APP.providers || await apiFetch('/api/v1/settings/providers') || [];
+      const configured = providers.filter(provider => provider.configured);
+      const responses = await Promise.all(configured.map(async provider => {
+        const result = await apiFetch(`/api/v1/settings/models/${provider.id}`);
+        return result && Array.isArray(result.models)
+          ? result.models.map(model => ({ ...model, provider: provider.label || provider.id }))
+          : [];
+      }));
+      const seen = new Set();
+      APP.evaluationModels = responses.flat().filter(model => {
+        if (!model.id || seen.has(model.id)) return false;
+        seen.add(model.id);
+        return true;
+      });
+      renderEvaluationModels();
+    }
+
     function openRunModal() {
       const m = document.getElementById('run-modal');
       m.classList.remove('hidden');
       m.classList.add('flex');
+      renderEvaluationModels();
+      loadEvaluationModels();
     }
     function closeRunModal() {
       const m = document.getElementById('run-modal');
@@ -1349,9 +1409,17 @@
 
     async function submitEvalJob(e) {
       e.preventDefault();
+      const selectedModels = [...document.querySelectorAll('input[name="run-model"]:checked')]
+        .map(input => input.value);
+      const manualModel = document.getElementById('run-model-manual').value.trim();
+      const modelIds = selectedModels.length ? selectedModels : (manualModel ? [manualModel] : []);
+      if (!modelIds.length) {
+        showToast('Select at least one fetched model or enter a model ID');
+        return;
+      }
       const payload = {
         eval_type: document.getElementById('run-type').value,
-        model_id: document.getElementById('run-model').value.trim(),
+        model_ids: modelIds,
         dataset: document.getElementById('run-dataset').value.trim(),
         seed: parseInt(document.getElementById('run-seed').value, 10) || 42
       };
@@ -1364,20 +1432,22 @@
 
       if (res.ok && res.data) {
         await fetchAndMergeExperiments();
-        showToast(`Saved run to FastAPI (${res.data.run_id.slice(0, 8)}…)`);
+        showToast(`Evaluated ${res.data.count || 1} model${(res.data.count || 1) === 1 ? '' : 's'} and saved the runs`);
       } else {
-        const newId = 'run_' + Math.random().toString(16).slice(2, 7);
-        APP.runs.unshift({
-          id: newId,
-          model: payload.model_id,
-          commit: 'local',
-          metricName: payload.eval_type.toUpperCase(),
-          metricValue: 'Local',
-          status: 'Finished',
-          params: { dataset: payload.dataset, seed: payload.seed, type: payload.eval_type },
-          metrics: { score: '0.861' }
+        modelIds.slice().reverse().forEach(modelId => {
+          const newId = 'run_' + Math.random().toString(16).slice(2, 7);
+          APP.runs.unshift({
+            id: newId,
+            model: modelId,
+            commit: 'local',
+            metricName: payload.eval_type.toUpperCase(),
+            metricValue: 'Local',
+            status: 'Finished',
+            params: { dataset: payload.dataset, seed: payload.seed, type: payload.eval_type },
+            metrics: { score: '0.861' }
+          });
         });
-        showToast(`Backend unavailable — logged locally (${newId})`);
+        showToast(`Backend unavailable — logged ${modelIds.length} local run${modelIds.length === 1 ? '' : 's'}`);
       }
       switchView('experiments');
     }

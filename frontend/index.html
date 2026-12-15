@@ -211,8 +211,8 @@
           <div class="flex items-center gap-2.5 min-w-0">
             <span id="backend-dot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
             <div class="min-w-0">
-              <div id="backend-status-label" class="text-xs font-medium text-zinc-200 truncate">Local fallback</div>
-              <div id="backend-url-label" class="text-[11px] text-zinc-500 truncate">localhost:8000</div>
+              <div id="backend-status-label" class="text-xs font-medium text-zinc-200 truncate">Backend syncing</div>
+              <div class="text-[11px] text-zinc-500 truncate">same-origin connection</div>
             </div>
           </div>
           <svg class="w-3.5 h-3.5 text-zinc-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
@@ -322,6 +322,34 @@
             </div>
           </div>
 
+          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <h2 class="text-sm font-medium text-zinc-100">Live Evaluate <span class="text-zinc-500 font-normal">— FastAPI backend</span></h2>
+                <p class="text-xs text-zinc-500 mt-0.5">Paste labels &amp; probabilities and run the real manual-metrics backend; the cards and charts below update with the live result.</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="loadSampleClassificationData()" class="px-3 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.06] transition-colors">Load sample data</button>
+                <button type="button" onclick="runLiveClassificationEval()" class="px-3.5 py-1.5 rounded-lg text-xs bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Run via backend</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] text-zinc-500 mb-1">y_true (comma separated)</label>
+                <textarea id="cls-live-ytrue" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="0,1,1,0,1"></textarea>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 mb-1">y_pred (comma separated)</label>
+                <textarea id="cls-live-ypred" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="0,1,0,0,1"></textarea>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 mb-1">y_prob (optional — enables ROC-AUC)</label>
+                <textarea id="cls-live-yprob" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="0.1,0.8,0.4,0.2,0.9"></textarea>
+              </div>
+            </div>
+            <div id="cls-live-status" class="text-xs"></div>
+          </div>
+
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
             <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4">
               <div class="text-xs text-zinc-400">Accuracy</div>
@@ -360,8 +388,26 @@
           </div>
 
           <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="px-6 py-4 border-b border-white/[0.06]">
-              <h2 class="text-sm font-medium text-zinc-100">5-Fold Cross-Validation</h2>
+            <div class="px-6 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-medium text-zinc-100">K-Fold Cross-Validation</h2>
+                <div id="cls-cv-status" class="text-[11px] text-zinc-500 mt-0.5">Demo folds shown — run live CV against FastAPI on the right.</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <select id="cv-model" class="bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none">
+                  <option value="logistic_regression" class="bg-surface-card">Logistic Regression</option>
+                  <option value="random_forest" class="bg-surface-card">Random Forest</option>
+                  <option value="svm" class="bg-surface-card">SVM</option>
+                </select>
+                <select id="cv-scoring" class="bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none">
+                  <option value="accuracy" class="bg-surface-card">Accuracy</option>
+                  <option value="precision" class="bg-surface-card">Precision</option>
+                  <option value="recall" class="bg-surface-card">Recall</option>
+                  <option value="f1" class="bg-surface-card">F1</option>
+                </select>
+                <input id="cv-folds" type="number" min="2" max="10" value="5" class="w-16 bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 font-mono text-zinc-200 focus:outline-none" title="Number of CV folds" />
+                <button type="button" onclick="runLiveCrossValidation()" class="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Run CV via backend</button>
+              </div>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-xs">
@@ -395,6 +441,30 @@
               <option value="gbr" class="bg-surface-card">HistGradientBoosting</option>
               <option value="ridge" class="bg-surface-card">Ridge Regression</option>
             </select>
+          </div>
+
+          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <h2 class="text-sm font-medium text-zinc-100">Live Evaluate <span class="text-zinc-500 font-normal">— FastAPI backend</span></h2>
+                <p class="text-xs text-zinc-500 mt-0.5">Paste actual &amp; predicted values and run the real manual-metrics backend.</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="loadSampleRegressionData()" class="px-3 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.06] transition-colors">Load sample data</button>
+                <button type="button" onclick="runLiveRegressionEval()" class="px-3.5 py-1.5 rounded-lg text-xs bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Run via backend</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] text-zinc-500 mb-1">y_true (comma separated)</label>
+                <textarea id="reg-live-ytrue" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="10,20,30"></textarea>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 mb-1">y_pred (comma separated)</label>
+                <textarea id="reg-live-ypred" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="12,19,33"></textarea>
+              </div>
+            </div>
+            <div id="reg-live-status" class="text-xs"></div>
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -776,29 +846,47 @@
   </div>
 
   <!-- ========================================================= -->
-  <!-- MODAL: FASTAPI BACKEND CONNECTION SETTINGS                 -->
+  <!-- MODAL: SETTINGS (SAME-ORIGIN BACKEND + PROVIDER SECRETS)  -->
   <!-- ========================================================= -->
   <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-xs p-4">
     <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
       <div class="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between">
-        <h3 class="text-sm font-medium text-zinc-100">Backend Connection</h3>
+        <div>
+          <h3 class="text-sm font-medium text-zinc-100">Settings</h3>
+          <p class="text-[11px] text-zinc-500 mt-1">Connected directly to this OpenEval backend.</p>
+        </div>
         <button onclick="closeSettingsModal()" class="text-zinc-400 hover:text-zinc-100 p-1 rounded-lg">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <form onsubmit="saveBackendSettings(event)" class="p-6 space-y-4 text-xs">
+
+      <!-- AI Provider API Keys + Live Models -->
+      <div class="border-t border-white/[0.06] px-6 py-5 space-y-3.5 text-xs max-h-[50vh] overflow-y-auto">
         <div>
-          <label class="block text-zinc-400 mb-1.5">FastAPI Base URL</label>
-          <input id="settings-api-url" type="url" required placeholder="http://localhost:8000" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 font-mono text-zinc-200 focus:outline-none focus:border-white/25" />
-          <p class="text-[11px] text-zinc-500 mt-2 leading-relaxed">
-            Connects to <span class="font-mono text-zinc-400">/health</span>, <span class="font-mono text-zinc-400">/api/v1/experiments</span>, and <span class="font-mono text-zinc-400">/api/v1/jobs</span>. Falls back cleanly to local telemetry when offline.
+          <h4 class="text-sm font-medium text-zinc-100">AI Provider API Keys</h4>
+          <p class="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+            Stored encrypted on your FastAPI backend (never in the browser). Used to pull each
+            provider's live model list below.
           </p>
         </div>
-        <div class="pt-2 flex items-center justify-end gap-2">
-          <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl text-zinc-300 hover:bg-white/[0.06] transition-colors">Close</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Save &amp; Connect</button>
+
+        <div class="flex flex-wrap items-end gap-2">
+          <div class="min-w-[110px]">
+            <label class="block text-zinc-400 mb-1.5">Provider</label>
+            <select id="secret-provider" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:border-white/20">
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+            </select>
+          </div>
+          <div class="flex-1 min-w-[160px]">
+            <label class="block text-zinc-400 mb-1.5">API Key</label>
+            <input id="secret-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2 font-mono text-zinc-200 focus:outline-none focus:border-white/25" />
+          </div>
+          <button type="button" onclick="saveProviderKey()" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors shrink-0">Save</button>
         </div>
-      </form>
+
+        <div id="secret-list" class="space-y-2 pt-1"></div>
+      </div>
     </div>
   </div>
 
@@ -817,7 +905,7 @@
 
     const APP = {
       view: 'overview',
-      apiBase: localStorage.getItem('openeval_api_base') || 'http://localhost:8000',
+      apiBase: window.location.origin.startsWith('http') ? window.location.origin : 'http://127.0.0.1:8000',
       connected: false,
       selectedRuns: ['run_984a1', 'run_982c4'],
       runs: [
@@ -917,6 +1005,119 @@
       }
     }
 
+    // Like apiFetch, but surfaces the real error (HTTP status / FastAPI
+    // `detail` message) instead of swallowing it to null - needed anywhere
+    // the person should see *why* a call failed (saving a key, live model
+    // lookups, running a real evaluation).
+    async function apiFetchDetailed(path, options = {}) {
+      try {
+        const res = await fetch(`${APP.apiBase.replace(/\/$/, '')}${path}`, {
+          ...options,
+          headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          return { ok: false, error: (body && body.detail) || `HTTP ${res.status}` };
+        }
+        return { ok: true, data: body };
+      } catch (err) {
+        return { ok: false, error: 'Network error — is the FastAPI backend running and reachable?' };
+      }
+    }
+
+    // Adapts a raw Experiment row from the real backend (classification,
+    // classification_cv, or regression) into the flat shape the UI's run
+    // cards/tables already render.
+    function mapExperimentToRun(exp) {
+      const m = exp.metrics || {};
+      if (exp.task_type === 'classification') {
+        return {
+          id: exp.id,
+          model: exp.name || 'Classification run',
+          commit: 'classification',
+          metricName: 'Accuracy',
+          metricValue: m.accuracy != null ? (m.accuracy * 100).toFixed(1) + '%' : '—',
+          status: 'Finished',
+          params: {
+            n_samples: exp.dataset_info?.n_samples ?? '—',
+            labels: (exp.dataset_info?.labels || []).join(', ')
+          },
+          metrics: {
+            precision_macro: m.macro_avg?.precision?.toFixed(3) ?? '—',
+            recall_macro: m.macro_avg?.recall?.toFixed(3) ?? '—',
+            f1_macro: m.macro_avg?.f1?.toFixed(3) ?? '—',
+            roc_auc: m.roc_auc != null ? m.roc_auc.toFixed(3) : '—'
+          }
+        };
+      }
+      if (exp.task_type === 'classification_cv') {
+        return {
+          id: exp.id,
+          model: (exp.extra_metadata && exp.extra_metadata.model) || m.model || 'Cross-validation run',
+          commit: 'classification_cv',
+          metricName: (m.scoring || 'score').toUpperCase(),
+          metricValue: m.mean_score != null ? m.mean_score.toFixed(3) : '—',
+          status: 'Finished',
+          params: { cv_folds: m.cv_folds ?? '—', model: m.model ?? '—' },
+          metrics: {
+            mean_score: m.mean_score != null ? m.mean_score.toFixed(3) : '—',
+            std_score: m.std_score != null ? m.std_score.toFixed(3) : '—'
+          }
+        };
+      }
+      if (exp.task_type === 'regression') {
+        return {
+          id: exp.id,
+          model: exp.name || 'Regression run',
+          commit: 'regression',
+          metricName: 'R²',
+          metricValue: m.r2 != null ? m.r2.toFixed(3) : '—',
+          status: 'Finished',
+          params: { n_samples: m.n_samples ?? '—' },
+          metrics: {
+            mae: m.mae != null ? m.mae.toFixed(3) : '—',
+            mse: m.mse != null ? m.mse.toFixed(3) : '—',
+            rmse: m.rmse != null ? m.rmse.toFixed(3) : '—'
+          }
+        };
+      }
+      return {
+        id: exp.id,
+        model: exp.name || exp.task_type,
+        commit: exp.task_type,
+        metricName: (exp.task_type || 'Run').toUpperCase(),
+        metricValue: m.score != null ? Number(m.score).toFixed(3) : '—',
+        status: 'Finished',
+        params: exp.dataset_info || {},
+        metrics: m
+      };
+    }
+
+    // Re-fetches saved experiments from the unified /api/v1/experiments
+    // endpoint (falling back to the split classification + regression routes)
+    // and updates APP.runs + APP.selectedRuns without clobbering active charts.
+    async function fetchAndMergeExperiments() {
+      let raw = await apiFetch('/api/v1/experiments');
+      if (!Array.isArray(raw)) {
+        const [clsExps, regExps] = await Promise.all([
+          apiFetch('/api/v1/classification/experiments'),
+          apiFetch('/api/v1/regression/experiments')
+        ]);
+        raw = [...(clsExps || []), ...(regExps || [])];
+      }
+      const merged = raw
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .map(mapExperimentToRun);
+      if (merged.length > 0) {
+        APP.runs = merged;
+        const validIds = new Set(merged.map(r => r.id));
+        if (!APP.selectedRuns.some(id => validIds.has(id))) {
+          APP.selectedRuns = merged.slice(0, 2).map(r => r.id);
+        }
+      }
+      return merged;
+    }
+
     async function syncBackend(notify = false) {
       const icon = document.getElementById('refresh-icon');
       if (icon) icon.classList.add('animate-spin');
@@ -924,29 +1125,126 @@
       const health = await apiFetch('/health');
       const dot = document.getElementById('backend-dot');
       const label = document.getElementById('backend-status-label');
-      const urlLabel = document.getElementById('backend-url-label');
-      urlLabel.textContent = APP.apiBase.replace(/^https?:\/\//, '');
-
       if (health) {
         APP.connected = true;
         dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
         label.textContent = 'FastAPI connected';
 
-        // Optionally hydrate runs from backend if available
-        const remoteRuns = await apiFetch('/api/v1/experiments');
-        if (Array.isArray(remoteRuns) && remoteRuns.length > 0) {
-          APP.runs = remoteRuns;
-        }
+        // Hydrate runs from the real classification + regression experiment
+        // tables (the only two modules this backend actually implements).
+        await fetchAndMergeExperiments();
+
         if (notify) showToast('Synced with FastAPI backend');
       } else {
         APP.connected = false;
         dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
-        label.textContent = 'Local fallback';
+        label.textContent = 'Backend unavailable';
         if (notify) showToast('Backend unreachable — using local telemetry');
       }
 
       if (icon) setTimeout(() => icon.classList.remove('animate-spin'), 250);
       renderCurrentView();
+    }
+
+    // -----------------------------------------------------------------------
+    // Settings: AI Provider API Keys + Live Models
+    // -----------------------------------------------------------------------
+    async function loadSecretsPanel() {
+      const list = document.getElementById('secret-list');
+      if (!APP.connected) {
+        list.innerHTML = `<div class="text-amber-400/90 bg-amber-400/10 border border-amber-400/20 rounded-xl px-3.5 py-2.5">The backend is unavailable. API keys are stored on the backend, never in the browser.</div>`;
+        return;
+      }
+      list.innerHTML = `<div class="text-zinc-500 py-1">Loading…</div>`;
+
+      const [providers, keys] = await Promise.all([
+        apiFetch('/api/v1/settings/providers'),
+        apiFetch('/api/v1/settings/api-keys')
+      ]);
+      APP.providers = providers || [
+        { id: 'openai', label: 'OpenAI', configured: false },
+        { id: 'anthropic', label: 'Anthropic', configured: false }
+      ];
+      APP.secretsByProvider = {};
+      (keys || []).forEach(k => { APP.secretsByProvider[k.provider] = k; });
+      renderSecretsPanel();
+    }
+
+    function renderSecretsPanel() {
+      const list = document.getElementById('secret-list');
+      list.innerHTML = (APP.providers || []).map(p => {
+        const secret = APP.secretsByProvider?.[p.id];
+        const liveResult = APP.liveModelsByProvider?.[p.id];
+        return `
+          <div class="bg-surface-input/60 border border-white/[0.06] rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full ${secret ? 'bg-emerald-400' : 'bg-zinc-600'} shrink-0"></span>
+                <span class="font-medium text-zinc-200">${p.label}</span>
+                ${secret
+                  ? `<span class="font-mono text-zinc-500 truncate">${secret.masked_key}</span>`
+                  : `<span class="text-zinc-500">not configured</span>`}
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="fetchLiveModels('${p.id}')" ${secret ? '' : 'disabled'}
+                  class="px-2.5 py-1 rounded-lg text-zinc-300 hover:bg-white/[0.08] transition-colors ${secret ? '' : 'opacity-40 cursor-not-allowed'}">
+                  Live models
+                </button>
+                ${secret ? `<button type="button" onclick="deleteProviderKey('${p.id}')" class="px-2.5 py-1 rounded-lg text-red-400 hover:bg-red-500/10 transition-colors">Remove</button>` : ''}
+              </div>
+            </div>
+            <div id="live-models-${p.id}">${liveResult ? renderModelsList(liveResult) : ''}</div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderModelsList(result) {
+      if (result.error) {
+        return `<div class="text-red-400 mt-1">${result.error}</div>`;
+      }
+      if (!result.models || result.models.length === 0) {
+        return `<div class="text-zinc-500 mt-1">No models returned.</div>`;
+      }
+      return `
+        <div class="mt-1.5 max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 font-mono text-[11px] text-zinc-400 border-t border-white/[0.05] pt-1.5">
+          ${result.models.map(m => `<div class="truncate" title="${m.id}">${m.label || m.id}</div>`).join('')}
+        </div>
+        <div class="text-zinc-600 mt-1">${result.count} live model${result.count === 1 ? '' : 's'} · fetched ${new Date(result.fetched_at).toLocaleTimeString()}</div>`;
+    }
+
+    async function saveProviderKey() {
+      const provider = document.getElementById('secret-provider').value;
+      const input = document.getElementById('secret-api-key');
+      const api_key = input.value.trim();
+      if (!api_key) { showToast('Enter an API key first'); return; }
+
+      const res = await apiFetchDetailed('/api/v1/settings/api-keys', {
+        method: 'POST',
+        body: JSON.stringify({ provider, api_key })
+      });
+      if (res.ok) {
+        input.value = '';
+        showToast(`${provider} key saved`);
+      } else {
+        showToast(`Could not save key: ${res.error}`);
+      }
+      loadSecretsPanel();
+    }
+
+    async function deleteProviderKey(provider) {
+      const res = await apiFetchDetailed(`/api/v1/settings/api-keys/${provider}`, { method: 'DELETE' });
+      if (APP.liveModelsByProvider) delete APP.liveModelsByProvider[provider];
+      showToast(res.ok ? `${provider} key removed` : `Could not remove key: ${res.error}`);
+      loadSecretsPanel();
+    }
+
+    async function fetchLiveModels(provider) {
+      const target = document.getElementById(`live-models-${provider}`);
+      if (target) target.innerHTML = '<div class="text-zinc-500 mt-1.5">Fetching live models…</div>';
+      const res = await apiFetchDetailed(`/api/v1/settings/models/${provider}`);
+      APP.liveModelsByProvider = APP.liveModelsByProvider || {};
+      APP.liveModelsByProvider[provider] = res.ok ? res.data : { error: res.error };
+      renderSecretsPanel();
     }
 
     // -----------------------------------------------------------------------
@@ -1030,23 +1328,15 @@
     }
 
     function openSettingsModal() {
-      document.getElementById('settings-api-url').value = APP.apiBase;
       const m = document.getElementById('settings-modal');
       m.classList.remove('hidden');
       m.classList.add('flex');
+      loadSecretsPanel();
     }
     function closeSettingsModal() {
       const m = document.getElementById('settings-modal');
       m.classList.add('hidden');
       m.classList.remove('flex');
-    }
-
-    function saveBackendSettings(e) {
-      e.preventDefault();
-      APP.apiBase = document.getElementById('settings-api-url').value.trim();
-      localStorage.setItem('openeval_api_base', APP.apiBase);
-      closeSettingsModal();
-      syncBackend(true);
     }
 
     async function submitEvalJob(e) {
@@ -1059,24 +1349,28 @@
       };
 
       closeRunModal();
-      const res = await apiFetch('/api/v1/jobs', {
+      const res = await apiFetchDetailed('/api/v1/jobs', {
         method: 'POST',
         body: JSON.stringify(payload)
       });
 
-      const newId = res?.run_id || ('run_' + Math.random().toString(16).slice(2, 7));
-      APP.runs.unshift({
-        id: newId,
-        model: payload.model_id,
-        commit: 'head',
-        metricName: payload.eval_type.toUpperCase(),
-        metricValue: res?.status || 'Queued',
-        status: res ? 'Running' : 'Finished',
-        params: { dataset: payload.dataset, seed: payload.seed, type: payload.eval_type },
-        metrics: { score: res?.score || '0.861' }
-      });
-
-      showToast(res ? `Job dispatched to FastAPI (${newId})` : `Logged run locally (${newId})`);
+      if (res.ok && res.data) {
+        await fetchAndMergeExperiments();
+        showToast(`Saved run to FastAPI (${res.data.run_id.slice(0, 8)}…)`);
+      } else {
+        const newId = 'run_' + Math.random().toString(16).slice(2, 7);
+        APP.runs.unshift({
+          id: newId,
+          model: payload.model_id,
+          commit: 'local',
+          metricName: payload.eval_type.toUpperCase(),
+          metricValue: 'Local',
+          status: 'Finished',
+          params: { dataset: payload.dataset, seed: payload.seed, type: payload.eval_type },
+          metrics: { score: '0.861' }
+        });
+        showToast(`Backend unavailable — logged locally (${newId})`);
+      }
       switchView('experiments');
     }
 
@@ -1265,6 +1559,149 @@
       `).join('');
     }
 
+    function parseNumArray(str) {
+      return str.split(',').map(s => s.trim()).filter(s => s.length > 0).map(Number);
+    }
+
+    function loadSampleClassificationData() {
+      document.getElementById('cls-live-ytrue').value = '0,1,1,0,1,0,0,1,1,0,1,1,0,0,1,0,1,1,0,1';
+      document.getElementById('cls-live-ypred').value = '0,1,0,0,1,0,1,1,1,0,1,0,0,0,1,0,1,0,0,1';
+      document.getElementById('cls-live-yprob').value = '0.12,0.81,0.44,0.21,0.92,0.18,0.58,0.77,0.88,0.09,0.95,0.41,0.15,0.22,0.90,0.08,0.79,0.49,0.11,0.86';
+    }
+
+    async function runLiveClassificationEval() {
+      const statusEl = document.getElementById('cls-live-status');
+      const yTrueRaw = document.getElementById('cls-live-ytrue').value;
+      const yPredRaw = document.getElementById('cls-live-ypred').value;
+      const yProbRaw = document.getElementById('cls-live-yprob').value.trim();
+
+      if (!yTrueRaw.trim() || !yPredRaw.trim()) {
+        statusEl.innerHTML = '<span class="text-amber-400">Enter y_true and y_pred first (or click "Load sample data").</span>';
+        return;
+      }
+      if (!APP.connected) {
+        statusEl.innerHTML = '<span class="text-amber-400">Connect to your FastAPI backend (Settings, bottom-left) first.</span>';
+        return;
+      }
+
+      const payload = {
+        y_true: parseNumArray(yTrueRaw),
+        y_pred: parseNumArray(yPredRaw),
+        experiment_name: 'frontend_live_eval'
+      };
+      if (yProbRaw) payload.y_prob = parseNumArray(yProbRaw);
+
+      statusEl.innerHTML = '<span class="text-zinc-400">Evaluating…</span>';
+      const res = await apiFetchDetailed('/api/v1/classification/evaluate', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        statusEl.innerHTML = `<span class="text-red-400">${res.error}</span>`;
+        return;
+      }
+
+      const r = res.data;
+      document.getElementById('cls-acc').textContent = (r.accuracy * 100).toFixed(1) + '%';
+      document.getElementById('cls-prec').textContent = (r.macro_avg.precision * 100).toFixed(1) + '%';
+      document.getElementById('cls-rec').textContent = (r.macro_avg.recall * 100).toFixed(1) + '%';
+      document.getElementById('cls-f1').textContent = r.macro_avg.f1.toFixed(3);
+      document.getElementById('cls-auc').textContent = r.roc_auc != null ? r.roc_auc.toFixed(3) : '—';
+      document.getElementById('cls-cm-summary').textContent = `n = ${payload.y_true.length} (live)`;
+
+      const labels = r.labels.map(String);
+      Plotly.newPlot('chart-cls-cm', [{
+        z: r.confusion_matrix,
+        x: labels.map(l => 'Pred ' + l),
+        y: labels.map(l => 'Actual ' + l),
+        type: 'heatmap',
+        colorscale: [[0, '#18181b'], [0.5, '#1e3a5f'], [1, '#38bdf8']],
+        showscale: false,
+        texttemplate: '%{z}',
+        textfont: { family: 'Inter, sans-serif', size: 13, color: '#f4f4f5' },
+        hovertemplate: '%{y}, %{x}: %{z}<extra></extra>'
+      }], plotLayout({ margin: { t: 16, r: 16, b: 40, l: 72 } }), PLOT_CFG);
+
+      if (payload.y_prob) {
+        const posLabel = Math.max(...r.labels);
+        const yTrueBin = payload.y_true.map(y => (y === posLabel ? 1 : 0));
+        const roc = computeROC(yTrueBin, payload.y_prob);
+        Plotly.newPlot('chart-cls-roc', [
+          { x: roc.fpr, y: roc.tpr, type: 'scatter', mode: 'lines', name: `Live result (${roc.auc.toFixed(3)})`, line: { color: '#f4f4f5', width: 2.4 } },
+          { x: [0, 1], y: [0, 1], type: 'scatter', mode: 'lines', showlegend: false, line: { color: 'rgba(255,255,255,0.16)', width: 1, dash: 'dash' } }
+        ], plotLayout({
+          xaxis: { title: 'False Positive Rate', range: [-0.02, 1.02] },
+          yaxis: { title: 'True Positive Rate', range: [-0.02, 1.02] },
+          legend: { x: 0.45, y: 0.08 }
+        }), PLOT_CFG);
+      }
+
+      statusEl.innerHTML = `<span class="text-emerald-400">Saved as experiment ${r.experiment_id.slice(0, 8)}… — Recent Runs &amp; Experiments updated in the background. (Changing the model selector above reloads the demo data here.)</span>`;
+      fetchAndMergeExperiments();
+    }
+
+    async function runLiveCrossValidation() {
+      const statusEl = document.getElementById('cls-cv-status');
+      if (!APP.connected) {
+        statusEl.innerHTML = '<span class="text-amber-400">Connect to your FastAPI backend (Settings, bottom-left) first.</span>';
+        return;
+      }
+
+      const model = document.getElementById('cv-model').value;
+      const scoring = document.getElementById('cv-scoring').value;
+      const cv = Math.max(2, Math.min(10, parseInt(document.getElementById('cv-folds').value, 10) || 5));
+
+      // Generate a deterministic binary classification dataset to evaluate via FastAPI
+      const rng = mulberry32(42 + cv);
+      const X = [], y = [];
+      for (let i = 0; i < 80; i++) {
+        const label = i < 40 ? 1 : 0;
+        const shift = label ? 1.2 : -1.2;
+        X.push([
+          Number((shift + randNormal(rng, 0, 1.0)).toFixed(4)),
+          Number((shift * 0.7 + randNormal(rng, 0, 1.1)).toFixed(4)),
+          Number((randNormal(rng, 0, 1.0)).toFixed(4))
+        ]);
+        y.push(label);
+      }
+
+      statusEl.innerHTML = '<span class="text-zinc-400">Running K-Fold cross-validation on FastAPI…</span>';
+      const res = await apiFetchDetailed('/api/v1/classification/cross-validate', {
+        method: 'POST',
+        body: JSON.stringify({
+          X, y, model, cv, scoring,
+          experiment_name: `${model}_${cv}fold_${scoring}`
+        })
+      });
+
+      if (!res.ok) {
+        statusEl.innerHTML = `<span class="text-red-400">${res.error}</span>`;
+        return;
+      }
+
+      const r = res.data;
+      const metricLabel = r.scoring.toUpperCase();
+      document.getElementById('cls-cv-body').innerHTML = r.fold_scores.map((score, idx) => `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="py-3 px-6 text-zinc-200">Fold ${idx + 1}</td>
+          <td class="py-3 px-4">${r.scoring === 'accuracy' ? (score * 100).toFixed(1) + '%' : '—'}</td>
+          <td class="py-3 px-4">${r.scoring === 'precision' ? (score * 100).toFixed(1) + '%' : '—'}</td>
+          <td class="py-3 px-4">${r.scoring === 'recall' ? (score * 100).toFixed(1) + '%' : '—'}</td>
+          <td class="py-3 px-4">${r.scoring === 'f1' ? score.toFixed(3) : '—'}</td>
+          <td class="py-3 px-6 text-right text-emerald-400">${metricLabel}: ${score.toFixed(3)}</td>
+        </tr>
+      `).join('') + `
+        <tr class="bg-white/[0.03] font-medium">
+          <td class="py-3 px-6 text-zinc-100">Mean ± Std</td>
+          <td class="py-3 px-4 text-zinc-400" colspan="4">${r.model} (${r.cv_folds}-fold ${r.scoring})</td>
+          <td class="py-3 px-6 text-right text-emerald-400">${r.mean_score.toFixed(3)} ± ${r.std_score.toFixed(3)}</td>
+        </tr>`;
+
+      statusEl.innerHTML = `<span class="text-emerald-400">Saved CV experiment ${r.experiment_id.slice(0, 8)}… — mean ${r.scoring}: ${r.mean_score.toFixed(3)} (±${r.std_score.toFixed(3)})</span>`;
+      fetchAndMergeExperiments();
+    }
+
     // -----------------------------------------------------------------------
     // 3. REGRESSION
     // -----------------------------------------------------------------------
@@ -1309,6 +1746,73 @@
         { x: d.yPred, y: d.resid, mode: 'markers', type: 'scatter', marker: { color: '#34d399', size: 5.5, opacity: 0.78 }, showlegend: false },
         { x: [45, 255], y: [0, 0], mode: 'lines', type: 'scatter', line: { color: '#f87171', dash: 'dot', width: 1.4 }, showlegend: false }
       ], plotLayout({ xaxis: { title: 'Predicted' }, yaxis: { title: 'Residual' } }), PLOT_CFG);
+    }
+
+    function loadSampleRegressionData() {
+      const rng = mulberry32(7);
+      const yTrue = [], yPred = [];
+      for (let i = 0; i < 24; i++) {
+        const y = Math.round((50 + rng() * 200) * 10) / 10;
+        const e = randNormal(rng, 0, 14);
+        yTrue.push(y);
+        yPred.push(Math.round((y - e) * 10) / 10);
+      }
+      document.getElementById('reg-live-ytrue').value = yTrue.join(',');
+      document.getElementById('reg-live-ypred').value = yPred.join(',');
+    }
+
+    async function runLiveRegressionEval() {
+      const statusEl = document.getElementById('reg-live-status');
+      const yTrueRaw = document.getElementById('reg-live-ytrue').value;
+      const yPredRaw = document.getElementById('reg-live-ypred').value;
+
+      if (!yTrueRaw.trim() || !yPredRaw.trim()) {
+        statusEl.innerHTML = '<span class="text-amber-400">Enter y_true and y_pred first (or click "Load sample data").</span>';
+        return;
+      }
+      if (!APP.connected) {
+        statusEl.innerHTML = '<span class="text-amber-400">Connect to your FastAPI backend (Settings, bottom-left) first.</span>';
+        return;
+      }
+
+      const payload = {
+        y_true: parseNumArray(yTrueRaw),
+        y_pred: parseNumArray(yPredRaw),
+        experiment_name: 'frontend_live_eval'
+      };
+
+      statusEl.innerHTML = '<span class="text-zinc-400">Evaluating…</span>';
+      const res = await apiFetchDetailed('/api/v1/regression/evaluate', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        statusEl.innerHTML = `<span class="text-red-400">${res.error}</span>`;
+        return;
+      }
+
+      const r = res.data;
+      document.getElementById('reg-mae').textContent = r.mae.toFixed(2);
+      document.getElementById('reg-mse').textContent = r.mse.toFixed(1);
+      document.getElementById('reg-rmse').textContent = r.rmse.toFixed(2);
+      document.getElementById('reg-r2').textContent = r.r2.toFixed(4);
+
+      const yTrue = payload.y_true, yPred = payload.y_pred, resid = r.residual_analysis.residuals;
+      const lo = Math.min(...yTrue, ...yPred), hi = Math.max(...yTrue, ...yPred);
+
+      Plotly.newPlot('chart-reg-pred', [
+        { x: yTrue, y: yPred, mode: 'markers', type: 'scatter', marker: { color: '#38bdf8', size: 6, opacity: 0.85 }, name: 'Live result', showlegend: false },
+        { x: [lo, hi], y: [lo, hi], mode: 'lines', type: 'scatter', line: { color: 'rgba(255,255,255,0.22)', dash: 'dash', width: 1.2 }, showlegend: false }
+      ], plotLayout({ xaxis: { title: 'Actual' }, yaxis: { title: 'Predicted' } }), PLOT_CFG);
+
+      Plotly.newPlot('chart-reg-resid', [
+        { x: yPred, y: resid, mode: 'markers', type: 'scatter', marker: { color: '#34d399', size: 6, opacity: 0.85 }, showlegend: false },
+        { x: [lo, hi], y: [0, 0], mode: 'lines', type: 'scatter', line: { color: '#f87171', dash: 'dot', width: 1.4 }, showlegend: false }
+      ], plotLayout({ xaxis: { title: 'Predicted' }, yaxis: { title: 'Residual' } }), PLOT_CFG);
+
+      statusEl.innerHTML = `<span class="text-emerald-400">Saved as experiment ${r.experiment_id.slice(0, 8)}… — Recent Runs &amp; Experiments updated in the background. (Changing the model selector above reloads the demo data here.)</span>`;
+      fetchAndMergeExperiments();
     }
 
     // -----------------------------------------------------------------------

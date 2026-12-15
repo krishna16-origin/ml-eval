@@ -9,6 +9,7 @@ env/
 
 # Env / secrets
 .env
+.secret.key
 
 # Database
 *.db

@@ -907,7 +907,11 @@
 
     const APP = {
       view: 'overview',
-      apiBase: window.location.origin.startsWith('http') ? window.location.origin : 'http://127.0.0.1:8000',
+      // Render serves the frontend and API from one origin. Vercel serves only
+      // the static frontend, so route its API calls to the live ml-eval-1 API.
+      apiBase: window.location.hostname.endsWith('onrender.com')
+        ? window.location.origin
+        : (window.location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-1.onrender.com'),
       connected: false,
       selectedRuns: ['run_984a1', 'run_982c4'],
       runs: [

@@ -834,10 +834,12 @@
           <input id="run-model-manual" type="text" placeholder="Or enter a model ID manually" class="mt-2 w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25" />
           <p class="text-[11px] text-zinc-500 mt-1">Select up to 3 fetched models. Each selected model creates its own evaluation run.</p>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-zinc-400 mb-1.5">Dataset</label>
-            <input id="run-dataset" type="text" required value="mmlu_pro_v2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25" />
+            <select id="run-dataset" required class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25">
+              <option value="">Loading datasets…</option>
+            </select>
           </div>
           <div>
             <label class="block text-zinc-400 mb-1.5">Seed</label>
@@ -1098,8 +1100,8 @@
         id: exp.id,
         model: exp.name || exp.task_type,
         commit: exp.task_type,
-        metricName: (exp.task_type || 'Run').toUpperCase(),
-        metricValue: m.score != null ? Number(m.score).toFixed(3) : '—',
+        metricName: m.accuracy != null ? 'Accuracy' : (m.r2 != null ? 'R²' : (exp.task_type || 'Run').toUpperCase()),
+        metricValue: m.accuracy != null ? (Number(m.accuracy) * 100).toFixed(1) + '%' : (m.r2 != null ? Number(m.r2).toFixed(3) : (m.score != null ? Number(m.score).toFixed(3) : '—')),
         status: 'Finished',
         params: exp.dataset_info || {},
         metrics: m
@@ -1370,7 +1372,7 @@
       const responses = await Promise.all(configured.map(async provider => {
         const result = await apiFetch(`/api/v1/settings/models/${provider.id}`);
         return result && Array.isArray(result.models)
-          ? result.models.map(model => ({ ...model, provider: provider.label || provider.id }))
+          ? result.models.map(model => ({ ...model, provider: provider.id, providerLabel: provider.label || provider.id }))
           : [];
       }));
       const seen = new Set();
@@ -1382,12 +1384,25 @@
       renderEvaluationModels();
     }
 
+    async function loadEvaluationDatasets() {
+      const select = document.getElementById('run-dataset');
+      const datasets = await apiFetch('/api/v1/datasets');
+      if (!Array.isArray(datasets) || !datasets.length) {
+        select.innerHTML = '<option value="">No datasets available</option>';
+        return;
+      }
+      select.innerHTML = datasets.map(dataset =>
+        `<option value="${escapeHtml(dataset.id)}">${escapeHtml(dataset.label)} · ${dataset.count} samples</option>`
+      ).join('');
+    }
+
     function openRunModal() {
       const m = document.getElementById('run-modal');
       m.classList.remove('hidden');
       m.classList.add('flex');
       renderEvaluationModels();
       loadEvaluationModels();
+      loadEvaluationDatasets();
     }
     function closeRunModal() {
       const m = document.getElementById('run-modal');
@@ -1414,12 +1429,20 @@
       const manualModel = document.getElementById('run-model-manual').value.trim();
       const modelIds = selectedModels.length ? selectedModels : (manualModel ? [manualModel] : []);
       if (!modelIds.length) {
-        showToast('Select at least one fetched model or enter a model ID');
+        showToast('Select at least one fetched model before starting a live evaluation');
+        return;
+      }
+      const modelSelections = modelIds.map(modelId => {
+        const model = (APP.evaluationModels || []).find(item => item.id === modelId);
+        return model ? { provider: model.provider, model_id: model.id } : null;
+      }).filter(Boolean);
+      if (!modelSelections.length) {
+        showToast('Use a fetched model so its provider key can be used for live evaluation');
         return;
       }
       const payload = {
         eval_type: document.getElementById('run-type').value,
-        model_ids: modelIds,
+        model_selections: modelSelections,
         dataset: document.getElementById('run-dataset').value.trim(),
         seed: parseInt(document.getElementById('run-seed').value, 10) || 42
       };
@@ -1432,7 +1455,8 @@
 
       if (res.ok && res.data) {
         await fetchAndMergeExperiments();
-        showToast(`Evaluated ${res.data.count || 1} model${(res.data.count || 1) === 1 ? '' : 's'} and saved the runs`);
+        const failed = res.data.failed || 0;
+        showToast(`Live evaluated ${res.data.successful || 0}/${res.data.count || 0} model${(res.data.count || 0) === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''}`);
       } else {
         modelIds.slice().reverse().forEach(modelId => {
           const newId = 'run_' + Math.random().toString(16).slice(2, 7);

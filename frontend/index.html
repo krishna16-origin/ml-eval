@@ -1004,7 +1004,8 @@
     // -----------------------------------------------------------------------
     async function apiFetch(path, options = {}) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2200);
+      // Render's free instance can need several seconds to wake from sleep.
+      const timeout = setTimeout(() => controller.abort(), 15000);
       try {
         const res = await fetch(`${APP.apiBase.replace(/\/$/, '')}${path}`, {
           ...options,
@@ -1387,11 +1388,15 @@
     async function loadEvaluationDatasets() {
       const select = document.getElementById('run-dataset');
       const datasets = await apiFetch('/api/v1/datasets');
-      if (!Array.isArray(datasets) || !datasets.length) {
-        select.innerHTML = '<option value="">No datasets available</option>';
-        return;
-      }
-      select.innerHTML = datasets.map(dataset =>
+      const fallbackDatasets = [
+        { id: 'sentiment_tiny', label: 'Sentiment · Tiny', count: 6 },
+        { id: 'topic_tiny', label: 'Topic · Tiny', count: 6 },
+        { id: 'arithmetic_regression', label: 'Arithmetic · Regression', count: 6 },
+        { id: 'qa_tiny', label: 'Knowledge QA · Tiny', count: 6 },
+        { id: 'reasoning_tiny', label: 'Reasoning · Tiny', count: 5 }
+      ];
+      const available = Array.isArray(datasets) && datasets.length ? datasets : fallbackDatasets;
+      select.innerHTML = available.map(dataset =>
         `<option value="${escapeHtml(dataset.id)}">${escapeHtml(dataset.label)} · ${dataset.count} samples</option>`
       ).join('');
     }

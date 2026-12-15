@@ -1,6 +1,6 @@
 """
 Settings service: lets the user store an API key per model provider
-(OpenAI, Anthropic) from the frontend's Settings panel, and fetches that
+(OpenAI, Anthropic, NVIDIA NIM, Groq) from the frontend's Settings panel, and fetches that
 provider's *live* list of available models using the stored key.
 
 Keys are encrypted at rest (app/core/security.py) and only ever leave this
@@ -41,6 +41,30 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": m["id"], "label": m.get("display_name", m["id"]), "owned_by": "anthropic"}
             for m in body.get("data", [])
         ],
+    },
+    "nvidia": {
+        "label": "NVIDIA NIM",
+        "models_url": "https://integrate.api.nvidia.com/v1/models",
+        "headers": lambda key: {"Authorization": f"Bearer {key}"},
+        "parse": lambda body: sorted(
+            (
+                {"id": m["id"], "label": m["id"], "owned_by": m.get("owned_by", "nvidia")}
+                for m in body.get("data", [])
+            ),
+            key=lambda m: m["id"],
+        ),
+    },
+    "groq": {
+        "label": "Groq",
+        "models_url": "https://api.groq.com/openai/v1/models",
+        "headers": lambda key: {"Authorization": f"Bearer {key}"},
+        "parse": lambda body: sorted(
+            (
+                {"id": m["id"], "label": m["id"], "owned_by": m.get("owned_by", "groq")}
+                for m in body.get("data", [])
+            ),
+            key=lambda m: m["id"],
+        ),
     },
 }
 

@@ -876,6 +876,8 @@
             <select id="secret-provider" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:border-white/20">
               <option value="openai">OpenAI</option>
               <option value="anthropic">Anthropic</option>
+              <option value="nvidia">NVIDIA NIM</option>
+              <option value="groq">Groq</option>
             </select>
           </div>
           <div class="flex-1 min-w-[160px]">
@@ -1163,7 +1165,9 @@
       ]);
       APP.providers = providers || [
         { id: 'openai', label: 'OpenAI', configured: false },
-        { id: 'anthropic', label: 'Anthropic', configured: false }
+        { id: 'anthropic', label: 'Anthropic', configured: false },
+        { id: 'nvidia', label: 'NVIDIA NIM', configured: false },
+        { id: 'groq', label: 'Groq', configured: false }
       ];
       APP.secretsByProvider = {};
       (keys || []).forEach(k => { APP.secretsByProvider[k.provider] = k; });

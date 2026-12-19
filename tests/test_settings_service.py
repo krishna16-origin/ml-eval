@@ -89,6 +89,19 @@ def test_fetch_live_models_supports_custom_base_url(monkeypatch):
     assert result["models"] == [{"id": "local-model", "label": "local-model", "owned_by": "local"}]
 
 
+def test_custom_endpoint_can_use_a_saved_key(monkeypatch):
+    db = make_db()
+    settings_service.save_api_key(db, "custom", "saved-custom-key")
+    MockClient.response = MockResponse(body={"data": [{"id": "local-model"}]})
+    monkeypatch.setattr(settings_service.httpx, "Client", MockClient)
+
+    settings_service.fetch_live_models(
+        db, "custom", base_url="http://localhost:11434/v1"
+    )
+
+    assert MockClient.last_headers == {"Authorization": "Bearer saved-custom-key"}
+
+
 @pytest.mark.parametrize(
     ("provider", "field", "valid_item"),
     [

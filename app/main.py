@@ -1,5 +1,5 @@
 """
-OpenEval backend - Phase 1: ML Classification + Regression Evaluation.
+OpenEval backend - ML Classification, Regression, and LLM Evaluation.
 
 Run locally (no Docker needed):
     uvicorn app.main:app --reload --port 8000
@@ -19,6 +19,7 @@ from app.api.routes import (
     classification,
     experiments,
     health,
+    llm,
     regression,
     settings as settings_routes,
 )
@@ -30,10 +31,9 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description=(
         "Open-source, industry-grade model evaluation platform. "
-        "Phase 1 covers ML classification and regression evaluation; "
-        "LLM evaluation, RAG evaluation, benchmarking, robustness/safety "
-        "and experiment tracking modules plug into this same backend "
-        "in later phases."
+        "Provides ML classification, regression, and live LLM evaluation. "
+        "RAG evaluation, benchmarking, robustness/safety, and experiment "
+        "tracking modules can plug into this same backend."
     ),
 )
 
@@ -50,6 +50,7 @@ app.include_router(health.router)
 app.include_router(classification.router)
 app.include_router(regression.router)
 app.include_router(experiments.router)
+app.include_router(llm.router)
 app.include_router(settings_routes.router)
 
 
@@ -63,9 +64,9 @@ def api_info():
     return {
         "message": "OpenEval backend is running",
         "docs": "/docs",
-        "modules_live": ["classification", "regression", "experiments", "settings"],
+        "modules_live": ["classification", "regression", "llm_evaluation", "experiments", "settings"],
         "modules_planned": [
-            "llm_evaluation", "benchmarking", "rag_evaluation",
+            "benchmarking", "rag_evaluation",
             "robustness_safety", "experiment_tracking", "statistical_evaluation",
         ],
     }

@@ -141,7 +141,8 @@ def _require_provider(provider: str) -> Dict[str, Any]:
 
 
 def save_api_key(db: Session, provider: str, api_key: str) -> ApiCredential:
-    _require_provider(provider)
+    if provider != "custom":
+        _require_provider(provider)
     api_key = api_key.strip()
     if not api_key:
         raise ValueError("api_key cannot be empty")
@@ -188,6 +189,10 @@ def fetch_live_models(
             raise ValueError("A base URL is required for the custom endpoint.")
         models_url = base_url if base_url.endswith("/models") else base_url + "/models"
         supplied_key = (api_key or "").strip()
+        if not supplied_key:
+            row = db.query(ApiCredential).filter(ApiCredential.provider == provider).first()
+            if row is not None:
+                supplied_key = decrypt_value(row.encrypted_key)
         headers = {"Authorization": f"Bearer {supplied_key}"} if supplied_key else {}
         def parse(body: Any) -> list[dict]:
             raw_models = _model_items(body, "data")

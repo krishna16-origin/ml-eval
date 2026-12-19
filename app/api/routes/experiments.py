@@ -55,11 +55,6 @@ def list_llm_providers(db: Session = Depends(get_db)):
     ]
 
 
-@router.get("/llm/samples")
-def list_llm_samples():
-    return {}
-
-
 @router.post("/llm/models", response_model=LiveModelsResponse)
 def list_llm_models(request: ListModelsRequest, db: Session = Depends(get_db)):
     """Discover live models for a provider or OpenAI-compatible endpoint."""

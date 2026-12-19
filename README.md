@@ -1,13 +1,15 @@
-# OpenEval Backend — Phase 1: ML Classification & Regression Evaluation
+# OpenEval Backend — ML Classification, Regression & LLM Evaluation
 
 An open-source, modular backend for the OpenEval model-evaluation platform.
-This phase delivers the **ML Classification Evaluation** and **ML Regression
-Evaluation** modules on a production-shaped FastAPI service — no Docker
-required, runs with a local SQLite file out of the box.
+The **ML Classification**, **ML Regression**, and **live LLM Evaluation**
+modules run on a production-shaped FastAPI service — no Docker required,
+with a local SQLite file out of the box.
 
-Every metric is implemented **from scratch with NumPy first**, then
-validated against scikit-learn in the test suite (17/17 passing), per the
-project's "implement manually before using libraries" requirement.
+The traditional classification and regression metrics are implemented
+**from scratch with NumPy first**, then validated against scikit-learn in the
+test suite (17/17 passing), per the project's "implement manually before
+using libraries" requirement. LLM module scores are produced by configured
+live judge models.
 
 ## What's included
 
@@ -19,6 +21,11 @@ project's "implement manually before using libraries" requirement.
 - **Cross-validation:** a from-scratch K-Fold splitter (`ManualKFold`) wired
   up to logistic regression / random forest / SVM via scikit-learn
   estimators.
+- **Live LLM evaluation:** sends prompts to configured OpenAI, Anthropic,
+  Gemini, Mistral, OpenRouter, NVIDIA, Groq, or custom OpenAI-compatible
+  endpoints. Optional live judge calls score quality, hallucination,
+  reasoning, RAG, and safety; performance metrics use observed responses.
+  Model responses and scores are never generated from mock data.
 - **FastAPI backend:** REST endpoints for evaluation + cross-validation,
   with Pydantic request/response validation and auto-generated docs at
   `/docs`.
@@ -38,27 +45,31 @@ openeval-backend/
 │   ├── models/experiment.py        # Experiment ORM model (generic across modules)
 │   ├── schemas/
 │   │   ├── classification.py       # Pydantic request/response models
-│   │   └── regression.py
+│   │   ├── regression.py
+│   │   └── llm.py                  # Live LLM evaluation request model
 │   ├── core/metrics/
 │   │   ├── classification_metrics.py   # manual metrics + ManualKFold + cross_validate
 │   │   └── regression_metrics.py       # manual metrics
 │   ├── services/
 │   │   ├── classification_service.py   # business logic + DB writes
-│   │   └── regression_service.py
+│   │   ├── regression_service.py
+│   │   └── llm_eval_service.py     # Live inference, judge scoring, metrics
 │   └── api/routes/
 │       ├── classification.py       # /api/v1/classification/*
 │       ├── regression.py           # /api/v1/regression/*
+│       ├── llm.py                  # /api/v1/llm/evaluate and /samples
 │       └── health.py               # /health
 ├── tests/
 │   ├── test_classification_metrics.py
-│   └── test_regression_metrics.py
+│   ├── test_regression_metrics.py
+│   └── test_llm_eval_service.py
 ├── requirements.txt
 ├── .env.example
 └── run.py
 ```
 
 This structure is deliberately left open for the next phases in the
-roadmap — `llm_evaluation`, `rag_evaluation`, `benchmarking`,
+roadmap — `rag_evaluation`, `benchmarking`,
 `robustness_safety`, `experiment_tracking` (MLflow), and
 `statistical_evaluation` each get their own `schemas/`, `core/metrics/`,
 `services/`, and `api/routes/` file, and all reuse the same `Experiment`
@@ -128,6 +139,41 @@ K-Fold CV and returns per-fold scores + mean/std.
 Returns MAE, MSE, RMSE, R², and full residual analysis (ready to feed a
 Plotly residual plot in the frontend phase).
 
+### `GET /api/v1/llm/samples`
+Returns built-in prompt inputs for the LLM screen. These are evaluation
+inputs only; every evaluated response comes from a live provider request.
+
+### `POST /api/v1/llm/evaluate`
+Runs one or more live models against prompts, then calls the selected judge
+(or the first model) for requested scored modules. Provider keys can be
+entered per request or saved encrypted through `POST /api/v1/settings/api-keys`.
+Supported modules are `quality`, `hallucination`, `reasoning`, `rag`,
+`safety`, and `performance`.
+
+```json
+{
+  "models": [{"provider": "openai", "model": "gpt-4o-mini"}],
+  "judge": null,
+  "items": [{
+    "prompt": "What is the return period?",
+    "context": "Returns are available within 30 days.",
+    "reference": "30 days",
+    "category": "policy"
+  }],
+  "modules": ["quality", "performance"],
+  "max_tokens": 512,
+  "system_prompt": "",
+  "concurrency": 4
+}
+```
+
+The response contains per-prompt live output, observed token usage and
+latency, judge scores, aggregate metrics, and saved experiment IDs. Errors
+from individual provider or judge calls are included on the affected prompt;
+they are not replaced with sample outputs. Time-to-first-token is unavailable
+for the non-streaming provider calls and is returned as `null`. Cost remains
+unavailable unless input/output prices per million tokens are supplied.
+
 ### `GET /api/v1/classification/experiments` / `GET /api/v1/regression/experiments`
 List saved runs (most recent first). `GET .../experiments/{id}` fetches one.
 
@@ -150,9 +196,9 @@ to move off SQLite — no application code changes.
 
 ## Next phases (not built yet)
 
-In roadmap order: **LLM Evaluation** (perplexity, BLEU, ROUGE, BERTScore,
-hallucination detection), **Model Benchmarking** (base vs fine-tuned, LoRA,
-latency/throughput/GPU), **RAG Evaluation** (faithfulness, context
+In roadmap order: expanded LLM metrics (perplexity, BLEU, ROUGE, BERTScore),
+**Model Benchmarking** (base vs fine-tuned, LoRA, latency/throughput/GPU),
+**RAG Evaluation** (faithfulness, context
 precision/recall, answer relevancy via Ragas), **Robustness & Safety**
 (bias, fairness, adversarial testing, prompt injection), **Experiment
 Tracking** (MLflow integration), **Statistical Evaluation** (bootstrap

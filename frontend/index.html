@@ -681,7 +681,7 @@ function modelCard(m, idx, isJudge) {
     <details><summary>Cost per 1M tokens</summary><div class="grid2">
       <label class="f">Input (USD)<input type="number" step="0.01" min="0" data-f="price_in" value="${esc(m.price_in)}" placeholder="auto" /></label>
       <label class="f">Output (USD)<input type="number" step="0.01" min="0" data-f="price_out" value="${esc(m.price_out)}" placeholder="auto" /></label></div>
-      <p class="muted small" style="margin-top:6px">Left blank, a built-in estimate is used for well-known models. Custom models cost 0 unless you set prices.</p></details>
+      <p class="muted small" style="margin-top:6px">Cost is estimated only when you enter provider pricing. Blank prices are reported as unavailable.</p></details>
   </div>`;
 }
 function renderModels() {

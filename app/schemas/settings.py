@@ -21,6 +21,12 @@ class ProviderInfo(BaseModel):
     configured: bool
 
 
+class ListModelsRequest(BaseModel):
+    provider: str = Field(..., min_length=1)
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+
+
 class LiveModel(BaseModel):
     id: str
     label: Optional[str] = None

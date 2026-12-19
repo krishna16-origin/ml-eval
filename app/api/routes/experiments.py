@@ -4,7 +4,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.experiment import Experiment
+from app.schemas.settings import ListModelsRequest, LiveModelsResponse
 from app.services import live_eval_service
+from app.services import settings_service
 
 router = APIRouter(prefix="/api/v1", tags=["Experiments & Jobs"])
 
@@ -29,6 +31,51 @@ class EvalJobRequest(BaseModel):
 def list_datasets():
     """Return the built-in datasets that can be evaluated live."""
     return live_eval_service.list_datasets()
+
+
+@router.get("/llm/providers")
+def list_llm_providers(db: Session = Depends(get_db)):
+    """Provider definitions plus whether a key is saved on this server."""
+    configured = {row.provider for row in settings_service.list_api_keys(db)}
+    providers = settings_service.list_providers()
+    providers.extend([
+        {"id": "gemini", "label": "Google Gemini"},
+        {"id": "mistral", "label": "Mistral"},
+        {"id": "openrouter", "label": "OpenRouter"},
+        {"id": "custom", "label": "Custom endpoint"},
+    ])
+    unique = {provider["id"]: provider for provider in providers}
+    return [
+        {
+            "id": provider_id,
+            "label": provider["label"],
+            "has_saved_key": provider_id in configured,
+        }
+        for provider_id, provider in unique.items()
+    ]
+
+
+@router.get("/llm/samples")
+def list_llm_samples():
+    return {}
+
+
+@router.post("/llm/models", response_model=LiveModelsResponse)
+def list_llm_models(request: ListModelsRequest, db: Session = Depends(get_db)):
+    """Discover live models for a provider or OpenAI-compatible endpoint."""
+    try:
+        return settings_service.fetch_live_models(
+            db,
+            request.provider,
+            api_key=request.api_key,
+            base_url=request.base_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+    except ConnectionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @router.get("/experiments")

@@ -10,6 +10,7 @@ enough to call the provider and is never returned to the frontend again.
 from __future__ import annotations
 
 import datetime
+from collections.abc import Mapping
 from typing import List, Dict, Any
 
 import httpx
@@ -17,6 +18,17 @@ from sqlalchemy.orm import Session
 
 from app.core.security import encrypt_value, decrypt_value, mask_secret
 from app.models.secret import ApiCredential
+
+
+def _model_items(body: Any, key: str) -> list[Mapping[str, Any]]:
+    """Return mapping-shaped model entries, ignoring malformed API payloads."""
+    if not isinstance(body, Mapping):
+        return []
+    items = body.get(key, [])
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, Mapping)]
+
 
 # Each provider: where to call, how to authenticate, and how to pull a
 # normalized (id, label, owned_by) tuple out of whatever shape it returns.
@@ -27,8 +39,52 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "headers": lambda key: {"Authorization": f"Bearer {key}"},
         "parse": lambda body: sorted(
             (
-                {"id": m["id"], "label": m["id"], "owned_by": m.get("owned_by")}
-                for m in body.get("data", [])
+                {"id": str(m["id"]), "label": str(m["id"]), "owned_by": m.get("owned_by")}
+                for m in _model_items(body, "data")
+                if m.get("id")
+            ),
+            key=lambda m: m["id"],
+        ),
+    },
+    "gemini": {
+        "label": "Google Gemini",
+        "models_url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+        "headers": lambda key: {"x-goog-api-key": key},
+        "parse": lambda body: sorted(
+            (
+                {
+                    "id": str(m["name"]).split("/", 1)[-1],
+                    "label": str(m.get("displayName", str(m["name"]).split("/", 1)[-1])),
+                    "owned_by": "google",
+                }
+                for m in _model_items(body, "models")
+                if m.get("name")
+            ),
+            key=lambda m: m["id"],
+        ),
+    },
+    "mistral": {
+        "label": "Mistral",
+        "models_url": "https://api.mistral.ai/v1/models",
+        "headers": lambda key: {"Authorization": f"Bearer {key}"},
+        "parse": lambda body: sorted(
+            (
+                {"id": str(m["id"]), "label": str(m["id"]), "owned_by": m.get("owned_by", "mistral")}
+                for m in _model_items(body, "data")
+                if m.get("id")
+            ),
+            key=lambda m: m["id"],
+        ),
+    },
+    "openrouter": {
+        "label": "OpenRouter",
+        "models_url": "https://openrouter.ai/api/v1/models",
+        "headers": lambda key: {"Authorization": f"Bearer {key}"},
+        "parse": lambda body: sorted(
+            (
+                {"id": str(m["id"]), "label": str(m.get("name", m["id"])), "owned_by": m.get("owned_by", "openrouter")}
+                for m in _model_items(body, "data")
+                if m.get("id")
             ),
             key=lambda m: m["id"],
         ),
@@ -38,8 +94,9 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "models_url": "https://api.anthropic.com/v1/models?limit=1000",
         "headers": lambda key: {"x-api-key": key, "anthropic-version": "2023-06-01"},
         "parse": lambda body: [
-            {"id": m["id"], "label": m.get("display_name", m["id"]), "owned_by": "anthropic"}
-            for m in body.get("data", [])
+            {"id": str(m["id"]), "label": str(m.get("display_name", m["id"])), "owned_by": "anthropic"}
+            for m in _model_items(body, "data")
+            if m.get("id")
         ],
     },
     "nvidia": {
@@ -48,8 +105,9 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "headers": lambda key: {"Authorization": f"Bearer {key}"},
         "parse": lambda body: sorted(
             (
-                {"id": m["id"], "label": m["id"], "owned_by": m.get("owned_by", "nvidia")}
-                for m in body.get("data", [])
+                {"id": str(m["id"]), "label": str(m["id"]), "owned_by": m.get("owned_by", "nvidia")}
+                for m in _model_items(body, "data")
+                if m.get("id")
             ),
             key=lambda m: m["id"],
         ),
@@ -60,8 +118,9 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "headers": lambda key: {"Authorization": f"Bearer {key}"},
         "parse": lambda body: sorted(
             (
-                {"id": m["id"], "label": m["id"], "owned_by": m.get("owned_by", "groq")}
-                for m in body.get("data", [])
+                {"id": str(m["id"]), "label": str(m["id"]), "owned_by": m.get("owned_by", "groq")}
+                for m in _model_items(body, "data")
+                if m.get("id")
             ),
             key=lambda m: m["id"],
         ),
@@ -117,31 +176,69 @@ def delete_api_key(db: Session, provider: str) -> bool:
     return True
 
 
-def fetch_live_models(db: Session, provider: str) -> dict:
-    cfg = _require_provider(provider)
-    row = db.query(ApiCredential).filter(ApiCredential.provider == provider).first()
-    if row is None:
-        raise ValueError(
-            f"No API key saved for '{provider}' yet. Add one in Settings first."
-        )
-
-    api_key = decrypt_value(row.encrypted_key)
-    headers = cfg["headers"](api_key)
+def fetch_live_models(
+    db: Session,
+    provider: str,
+    api_key: str | None = None,
+    base_url: str | None = None,
+) -> dict:
+    if provider == "custom":
+        base_url = (base_url or "").strip().rstrip("/")
+        if not base_url:
+            raise ValueError("A base URL is required for the custom endpoint.")
+        models_url = base_url if base_url.endswith("/models") else base_url + "/models"
+        supplied_key = (api_key or "").strip()
+        headers = {"Authorization": f"Bearer {supplied_key}"} if supplied_key else {}
+        def parse(body: Any) -> list[dict]:
+            raw_models = _model_items(body, "data")
+            if not raw_models:
+                raw_models = _model_items(body, "models")
+            models = []
+            for item in raw_models:
+                model_id = item.get("id") or item.get("name") or item.get("model")
+                if model_id:
+                    models.append({
+                        "id": str(model_id),
+                        "label": str(item.get("name") or item.get("display_name") or model_id),
+                        "owned_by": item.get("owned_by"),
+                    })
+            return sorted(models, key=lambda model: model["id"])
+        label = "Custom endpoint"
+    else:
+        cfg = _require_provider(provider)
+        supplied_key = (api_key or "").strip()
+        if supplied_key:
+            resolved_key = supplied_key
+        else:
+            row = db.query(ApiCredential).filter(ApiCredential.provider == provider).first()
+            if row is None:
+                raise ValueError(
+                    f"No API key saved for '{provider}' yet. Add one in Settings first."
+                )
+            resolved_key = decrypt_value(row.encrypted_key)
+        models_url = cfg["models_url"]
+        headers = cfg["headers"](resolved_key)
+        parse = cfg["parse"]
+        label = cfg["label"]
 
     try:
         with httpx.Client(timeout=10.0) as client:
-            resp = client.get(cfg["models_url"], headers=headers)
+            resp = client.get(models_url, headers=headers)
     except httpx.RequestError as e:
-        raise ConnectionError(f"Could not reach {cfg['label']}: {e}") from e
+        raise ConnectionError(f"Could not reach {label}: {e}") from e
 
     if resp.status_code == 401:
-        raise PermissionError(f"{cfg['label']} rejected this API key (401 Unauthorized).")
+        raise PermissionError(f"{label} rejected this API key (401 Unauthorized).")
     if resp.status_code >= 400:
         raise ConnectionError(
-            f"{cfg['label']} returned HTTP {resp.status_code}: {resp.text[:200]}"
+            f"{label} returned HTTP {resp.status_code}: {resp.text[:200]}"
         )
 
-    models = cfg["parse"](resp.json())
+    try:
+        body = resp.json()
+    except ValueError as exc:
+        raise ConnectionError(f"{label} returned an invalid models response.") from exc
+    models = parse(body)
     return {
         "provider": provider,
         "fetched_at": datetime.datetime.utcnow().isoformat() + "Z",

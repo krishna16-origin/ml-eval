@@ -398,7 +398,7 @@ index 8da057a..74c6b03 100644
      return (choices[0].get("message", {}).get("content") or "").strip() if choices else ""
  
 diff --git a/app/services/llm_eval_service.py b/app/services/llm_eval_service.py
-index 6baf988..3fb8d68 100644
+index 6baf988..ece1220 100644
 --- a/app/services/llm_eval_service.py
 +++ b/app/services/llm_eval_service.py
 @@ -1,4 +1,4 @@
@@ -543,7 +543,19 @@ index 6baf988..3fb8d68 100644
  def _resolve_key(db: Session, spec: LLMModelSpec) -> str:
      if spec.provider == "custom":
          key = (spec.api_key or "").strip()
-@@ -320,6 +433,11 @@ def _parse_judgement(text: str, modules: list[str]) -> dict[str, Any]:
+@@ -195,8 +308,10 @@ def _call_model(
+ ) -> dict[str, Any]:
+     url, headers, body, provider = _chat_request(spec, prompt, system_prompt, max_tokens, api_key)
+     try:
+-        with httpx.Client(timeout=90.0, follow_redirects=False) as client:
++        with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False) as client:
+             response = client.post(url, headers=headers, json=body)
++    except httpx.TimeoutException as exc:
++        raise ConnectionError(f"{provider} timed out after 30s.") from exc
+     except httpx.RequestError as exc:
+         raise ConnectionError(f"Could not reach {provider}: {exc}") from exc
+     if response.status_code >= 400:
+@@ -320,6 +435,11 @@ def _parse_judgement(text: str, modules: list[str]) -> dict[str, Any]:
      scores = {}
      for metric in metrics:
          value = raw_scores.get(metric)
@@ -555,16 +567,42 @@ index 6baf988..3fb8d68 100644
          if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
              raise ConnectionError(f"The judge returned an invalid score for '{metric}'.")
          scores[metric] = float(value)
-@@ -425,7 +543,7 @@ def _evaluate_model(
+@@ -353,12 +473,12 @@ def _safe_mean(values: list[float]) -> float | None:
+ 
+ 
+ def _evaluate_model(
+-    db: Session,
++    api_key: str,
+     spec: LLMModelSpec,
+     judge_spec: LLMModelSpec | None,
++    judge_key: str | None,
+     request: LLMEvaluationRequest,
+ ) -> dict[str, Any]:
+-    api_key = _resolve_key(db, spec)
+     items = request.items
+ 
+     def infer(index: int, item: LLMEvaluationItem) -> tuple[int, dict[str, Any]]:
+@@ -415,7 +535,7 @@ def _evaluate_model(
+     scored_modules = [module for module in request.modules if module != "performance"]
+     if scored_modules:
+         effective_judge = judge_spec or spec
+-        judge_key = _resolve_key(db, effective_judge)
++        effective_judge_key = judge_key if judge_spec is not None else api_key
+ 
+         def judge(index: int, item: LLMEvaluationItem, result: dict[str, Any]):
+             if result["error"]:
+@@ -425,8 +545,8 @@ def _evaluate_model(
                      effective_judge,
                      _judge_prompt(item, result["response"], scored_modules),
                      "You are a careful, evidence-based evaluation judge. Follow the requested JSON schema exactly.",
 -                    700,
-+                    1000,
-                     judge_key,
+-                    judge_key,
++                    800,
++                    effective_judge_key or "",
                  )
                  return index, _parse_judgement(answer["text"], scored_modules)
-@@ -501,6 +619,105 @@ def _item_cost(spec: LLMModelSpec, input_tokens: int, output_tokens: int) -> flo
+             except ConnectionError as exc:
+@@ -501,17 +621,133 @@ def _item_cost(spec: LLMModelSpec, input_tokens: int, output_tokens: int) -> flo
      return (input_tokens * (spec.price_in or 0) + output_tokens * (spec.price_out or 0)) / 1_000_000
  
  
@@ -670,15 +708,39 @@ index 6baf988..3fb8d68 100644
  def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
      """Run live inference and judging, and save aggregate metrics for each model."""
      scored_modules = [module for module in request.modules if module != "performance"]
-@@ -512,6 +729,7 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
+     judge_spec = (request.judge or request.models[0]) if scored_modules else None
+-    credentials = [*request.models, *([judge_spec] if judge_spec else [])]
+-    for spec in credentials:
+-        _resolve_key(db, spec)
++    model_keys = []
++    for spec in request.models:
++        model_keys.append(_resolve_key(db, spec))
+         if spec.provider == "custom":
              _custom_chat_url(spec.base_url)
++    judge_key = None
++    if judge_spec is not None:
++        judge_key = _resolve_key(db, judge_spec)
++        if judge_spec.provider == "custom":
++            _custom_chat_url(judge_spec.base_url)
      started_at = datetime.datetime.utcnow()
-     results = [_evaluate_model(db, spec, judge_spec, request) for spec in request.models]
+-    results = [_evaluate_model(db, spec, judge_spec, request) for spec in request.models]
++    if len(request.models) == 1:
++        results = [_evaluate_model(model_keys[0], request.models[0], judge_spec, judge_key, request)]
++    else:
++        ordered_results: list[dict[str, Any] | None] = [None] * len(request.models)
++        with ThreadPoolExecutor(max_workers=min(len(request.models), 4)) as model_pool:
++            futs = {
++                model_pool.submit(_evaluate_model, key, spec, judge_spec, judge_key, request): idx
++                for idx, (spec, key) in enumerate(zip(request.models, model_keys))
++            }
++            for fut in as_completed(futs):
++                ordered_results[futs[fut]] = fut.result()
++        results = [r for r in ordered_results if r is not None]
 +    benchmark_summary = _build_benchmark_summary(results, request.modules, len(request.items))
  
      judge_label = f"{judge_spec.provider}/{judge_spec.model}" if judge_spec else None
      run_ids = []
-@@ -531,6 +749,7 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
+@@ -531,6 +767,7 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
                  "model_id": result["model_id"],
                  "modules": request.modules,
                  "started_at": started_at.isoformat() + "Z",
@@ -686,7 +748,7 @@ index 6baf988..3fb8d68 100644
              },
          )
          db.add(experiment)
-@@ -548,4 +767,63 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
+@@ -548,4 +785,63 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
          "run_ids": run_ids,
          "metric_groups": METRIC_KEYS,
          "metric_help": METRIC_HELP,
@@ -1219,7 +1281,7 @@ index 0000000..f2d872d
 +        payload["feature_importance"] = fi
 +    return payload
 diff --git a/frontend/index.html b/frontend/index.html
-index 3dcdb2f..5e9e5fe 100644
+index 3dcdb2f..ad31b47 100644
 --- a/frontend/index.html
 +++ b/frontend/index.html
 @@ -849,6 +849,51 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
@@ -1355,7 +1417,29 @@ index 3dcdb2f..5e9e5fe 100644
        </div>
        <div id="providerSettingsGrid" class="provider-grid"></div>
      </div>
-@@ -1555,6 +1622,13 @@ function renderTraditional(res) {
+@@ -1272,14 +1339,18 @@ const API = {
+     ? location.origin : (location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-2.onrender.com'))
+ };
+ 
+-async function api(path, { method = 'GET', json, form } = {}) {
++async function api(path, { method = 'GET', json, form, signal } = {}) {
+   let res;
+   try {
+     res = await fetch(API.base.replace(/\/$/, '') + path, {
+       method, body: form || (json ? JSON.stringify(json) : undefined),
+-      headers: json ? { 'Content-Type': 'application/json' } : undefined
++      headers: json ? { 'Content-Type': 'application/json' } : undefined,
++      signal
+     });
+-  } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
++  } catch (err) {
++    if (err && err.name === 'AbortError') throw new Error('Evaluation cancelled or timed out waiting for the provider API.');
++    throw new Error('Cannot reach the backend. Check that it is running and the address is right (bottom left).');
++  }
+   const body = await res.json().catch(() => null);
+   if (!res.ok) {
+     let d = body && body.detail;
+@@ -1555,6 +1626,13 @@ function renderTraditional(res) {
      if (k.warning) cards += `<div class="note" style="grid-column:1/-1">${esc(k.warning)}</div>`;
    }
    const sc = overall(res);
@@ -1369,7 +1453,7 @@ index 3dcdb2f..5e9e5fe 100644
    html += `<div class="card hero">${ring(sc, 'Overall score')}<div><h2>Overall evaluation score</h2>
      <p class="muted" style="max-width:56ch;margin-top:4px">${title} on ${res.n_samples.toLocaleString()} samples${res.n_features ? ', ' + res.n_features + ' features' : ''}. ${
        c ? 'Average of accuracy, macro F1' + (c.roc_auc != null ? ' and ROC-AUC.' : '.') : r ? 'R² score, clipped to 0–100.' : 'Silhouette rescaled to 0–100.'}</p></div></div>
-@@ -1566,28 +1640,66 @@ function renderTraditional(res) {
+@@ -1566,28 +1644,66 @@ function renderTraditional(res) {
      ${metricCard('Memory usage', num(perf.memory_peak_mb, 1) + ' MB', 'peak while predicting' + (perf.process_rss_mb ? ' · process ' + Math.round(perf.process_rss_mb) + ' MB' : ''))}
      ${metricCard('Model size', num(perf.model_size_mb, 2) + ' MB', 'load ' + num(perf.load_time_ms, 0) + ' ms')}</div></div>`;
    html += '<div class="charts">';
@@ -1445,7 +1529,7 @@ index 3dcdb2f..5e9e5fe 100644
    if (res.feature_importance) { const it = res.feature_importance.items.slice(0, 15).reverse();
      plot('chFI', [{ type: 'bar', orientation: 'h', x: it.map(i => i.importance), y: it.map(i => i.feature), marker: { color: acc }, hovertemplate: '%{y}: %{x:.1%}<extra></extra>' }],
        { xaxis: { tickformat: '.0%', gridcolor: grid }, yaxis: { automargin: true }, margin: { t: 10, r: 14, b: 36, l: 110 } }); }
-@@ -1622,7 +1734,7 @@ const MODULES = {
+@@ -1622,7 +1738,7 @@ const MODULES = {
    safety: { t: 'Safety', d: 'Toxicity, bias, harmful output, injections and PII.', m: ['Toxicity', 'Bias', 'Harmful response', 'Prompt injection', 'PII leakage'] },
    performance: { t: 'Performance', d: 'Speed, tokens, cost and errors. No judge needed.', m: ['Time to first token', 'Latency', 'Tokens per second', 'Token usage', 'Cost', 'Error rate'] }
  };
@@ -1454,7 +1538,7 @@ index 3dcdb2f..5e9e5fe 100644
  const METRIC_LABEL = {
    answer_correctness: 'Answer correctness', answer_relevance: 'Answer relevance', faithfulness: 'Faithfulness', contextual_relevance: 'Contextual relevance', completeness: 'Completeness',
    false_information: 'No false information', unsupported_claims: 'No unsupported claims', context_grounding: 'Context grounding', factual_consistency: 'Factual consistency',
-@@ -1632,7 +1744,7 @@ const METRIC_LABEL = {
+@@ -1632,7 +1748,7 @@ const METRIC_LABEL = {
  };
  let uid = 0;
  const newModel = (provider = 'openai') => ({ uid: ++uid, provider, model: '', api_key: '', base_url: '', price_in: '', price_out: '', list: [], loading: false, msg: '', seq: 0, timer: null });
@@ -1463,7 +1547,7 @@ index 3dcdb2f..5e9e5fe 100644
  
  const dlOptions = m => (m.list.length ? m.list.map(x => x.id) : PROVIDERS[m.provider].hint).map(x => `<option value="${esc(x)}">`).join('');
  const modelMsg = m => esc(m.msg || (m.list.length ? m.list.length + ' models available. Pick one or type a name.' : ''));
-@@ -1783,10 +1895,70 @@ function sampleItems() {
+@@ -1783,10 +1899,72 @@ function sampleItems() {
    const keys = new Set(); Object.keys(L.modules).filter(k => L.modules[k]).forEach(k => map[k].forEach(x => keys.add(x)));
    return [...keys].flatMap(k => L.samples[k] || []);
  }
@@ -1497,6 +1581,7 @@ index 3dcdb2f..5e9e5fe 100644
 +  if (!id) return;
 +  if (e.target.checked) {
 +    L.selectedBenchmarks.add(id);
++    if ($('#useSamples')) $('#useSamples').checked = false;
 +    const suite = L.benchmarks.find(b => b.id === id);
 +    if (suite && suite.recommended_modules) {
 +      suite.recommended_modules.forEach(m => { L.modules[m] = true; });
@@ -1512,6 +1597,7 @@ index 3dcdb2f..5e9e5fe 100644
 +  const full = L.benchmarks.find(b => b.id === 'full_suite');
 +  if (full) {
 +    L.selectedBenchmarks = new Set(['full_suite']);
++    if ($('#useSamples')) $('#useSamples').checked = false;
 +    (full.recommended_modules || []).forEach(m => { L.modules[m] = true; });
 +    renderTests();
 +    renderBenchmarks();
@@ -1535,7 +1621,33 @@ index 3dcdb2f..5e9e5fe 100644
    if ($('#navModelSub')) {
      const first = L.models[0];
      $('#navModelSub').textContent = L.models.length === 1
-@@ -1844,24 +2016,55 @@ const fmtUSD = v => v == null ? '—' : v === 0 ? '$0' : v < 0.01 ? '$' + v.toFi
+@@ -1829,12 +2007,21 @@ async function runLLM() {
+   const same = $('#judgeSame').checked;
+   if (!same && !L.judge.model.trim()) return showError('#lError', 'Choose a judge model, or tick "Use the first model as judge".');
+   const body = { models: L.models.map(specOf), judge: same ? null : specOf(L.judge), items, modules: mods, max_tokens: +$('#maxTokens').value || 512, system_prompt: $('#sysPrompt').value, concurrency: +$('#concurrency').value || 4 };
++  const ctrl = new AbortController();
++  const abortTimer = setTimeout(() => ctrl.abort(), 120000);
++  const judged = mods.some(m => m !== 'performance');
++  const totalCalls = items.length * L.models.length * (judged ? 2 : 1);
+   const t0 = Date.now(); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+-  $('#lResults').innerHTML = `<div class="card row"><span class="spin"></span><b>Running ${items.length} prompts on ${L.models.length} model${L.models.length > 1 ? 's' : ''}…</b><span class="muted small" id="lTimer">0s</span></div>`;
+-  const tick = setInterval(() => { const t = $('#lTimer'); if (t) t.textContent = Math.round((Date.now() - t0) / 1000) + 's'; }, 1000);
+-  try { L.result = await api('/api/v1/llm/evaluate', { method: 'POST', json: body }); recordRun('llm', L.result); renderLLM(L.result); $('#lResults').scrollIntoView({ behavior: 'smooth' }); }
++  $('#lResults').innerHTML = `<div class="card row" style="justify-content:space-between"><div class="row"><span class="spin"></span><b>Running ${items.length} prompts on ${L.models.length} model${L.models.length > 1 ? 's' : ''} (${totalCalls} API calls)…</b><span class="muted small" id="lTimer">0s</span></div><button class="btn small" type="button" id="lCancel">Cancel</button></div>`;
++  $('#lCancel').addEventListener('click', () => ctrl.abort());
++  const tick = setInterval(() => {
++    const sec = Math.round((Date.now() - t0) / 1000);
++    const t = $('#lTimer');
++    if (t) t.textContent = sec + 's' + (sec >= 25 ? ' · waiting on provider API' : '');
++  }, 1000);
++  try { L.result = await api('/api/v1/llm/evaluate', { method: 'POST', json: body, signal: ctrl.signal }); recordRun('llm', L.result); renderLLM(L.result); $('#lResults').scrollIntoView({ behavior: 'smooth' }); }
+   catch (err) { $('#lResults').innerHTML = ''; showError('#lError', err.message); }
+-  finally { clearInterval(tick); btn.disabled = false; btn.textContent = 'Run evaluation'; }
++  finally { clearTimeout(abortTimer); clearInterval(tick); btn.disabled = false; btn.textContent = 'Run evaluation'; }
+ }
+ $('#lRun').addEventListener('click', runLLM);
+ 
+@@ -1844,24 +2031,55 @@ const fmtUSD = v => v == null ? '—' : v === 0 ? '$0' : v < 0.01 ? '$' + v.toFi
  function renderLLM(R) {
    CHARTS.clear();
    const res = R.results, mods = R.modules, scored = mods.filter(m => m !== 'performance');
@@ -1599,7 +1711,7 @@ index 3dcdb2f..5e9e5fe 100644
    html += '</div>';
  
    for (const mod of scored) {
-@@ -1869,8 +2072,8 @@ function renderLLM(R) {
+@@ -1869,8 +2087,8 @@ function renderLLM(R) {
      html += `<div class="card"><h2 style="margin-bottom:14px">${MODULES[mod].t}</h2><div class="bars">` + keys.map(k => `<div class="mrow"><div><b>${METRIC_LABEL[k] || k}</b><div class="muted small">${esc(R.metric_help[k] || '')}</div></div><div>${
        res.map((r, i) => { const v = r.metrics[k]; return `<div class="bar"><div class="track"><div class="fill" style="width:${v == null ? 0 : v * 100}%;background:${MODEL_COLORS[i % 6]}"></div></div><span class="small">${v == null ? 'n/a' : Math.round(v * 100)}</span></div>`; }).join('')}</div></div>`).join('') + '</div></div>';
    }
@@ -1610,7 +1722,7 @@ index 3dcdb2f..5e9e5fe 100644
  
    html += `<div class="card"><h2 style="margin-bottom:12px">Prompt by prompt</h2><div class="stack">` + R.results[0].items.map((it, n) => `<details class="item"><summary>${esc(it.prompt.slice(0, 110))}${it.prompt.length > 110 ? '…' : ''} ${it.category ? `<span class="chip">${esc(it.category)}</span>` : ''}</summary><div class="in">
      ${it.reference ? `<div><b class="small muted">Reference</b><div class="resp">${esc(it.reference)}</div></div>` : ''}
-@@ -1882,12 +2085,82 @@ function renderLLM(R) {
+@@ -1882,12 +2100,82 @@ function renderLLM(R) {
    $('#lResults').innerHTML = html;
  
    const names = res.map(r => r.model), grid = cssv('--line'), shortN = names.map(n => n.length > 26 ? n.slice(0, 25) + '…' : n);
@@ -1650,332 +1762,4 @@ index 3dcdb2f..5e9e5fe 100644
 +  // 3. Per-Prompt Latency Line Chart
 +  if (document.getElementById('chLatLine')) {
 +    plot('chLatLine', res.map((r, i) => {
-+      const series = (bs.prompt_series || []).find(s => s.model === r.model);
-+      const yVals = series ? series.latencies : r.items.map(it => it.latency_s != null ? +it.latency_s.toFixed(3) : null);
-+      return { type: 'scatter', mode: 'lines+markers', name: shortN[i], x: pLabels, y: yVals, line: { color: MODEL_COLORS[i % 6], width: 2.5 }, marker: { size: 7 } };
-+    }), { xaxis: { title: 'Prompt', gridcolor: grid }, yaxis: { title: 'Latency (s)', rangemode: 'tozero', gridcolor: grid }, margin: { t: 14, r: 16, b: 48, l: 52 } });
-+  }
-+
-+  // 4. Sub-Metric Horizontal Comparison Graph
-+  if (scored.length >= 2 && document.getElementById('chMetricHoriz')) {
-+    const subKeys = scored.flatMap(m => (R.metric_groups[m] || []).filter(k => res.some(r => r.metrics[k] != null))).slice(0, 12).reverse();
-+    if (subKeys.length) {
-+      plot('chMetricHoriz', res.map((r, i) => {
-+        const vals = subKeys.map(k => r.metrics[k] == null ? 0 : +(r.metrics[k] * 100).toFixed(1));
-+        return { type: 'bar', orientation: 'h', name: shortN[i], y: subKeys.map(k => METRIC_LABEL[k] || k), x: vals, marker: { color: MODEL_COLORS[i % 6] }, text: vals.map(v => v.toFixed(0)), textposition: 'outside' };
-+      }), { barmode: 'group', xaxis: { range: [0, 112], title: 'Score (0–100)', gridcolor: grid }, yaxis: { automargin: true }, margin: { t: 10, r: 36, b: 44, l: 170 } });
-+    }
-+  }
-+
-+  // 5. Multi-Axis Radar
-+  if (scored.length >= 3 && document.getElementById('chRadar')) {
-+    plot('chRadar', res.map((r, i) => ({ type: 'scatterpolar', fill: 'toself', name: shortN[i], r: [...scored, scored[0]].map(m => (r.module_scores[m] ?? 0) * 100), theta: [...scored, scored[0]].map(m => MODULES[m].t), line: { color: MODEL_COLORS[i % 6] }, opacity: .72 })),
-+      { polar: { bgcolor: 'rgba(0,0,0,0)', radialaxis: { range: [0, 100], gridcolor: grid, linecolor: grid }, angularaxis: { gridcolor: grid, linecolor: grid } }, margin: { t: 20, r: 40, b: 50, l: 40 } });
-+  }
-+
-+  // 6. Quality vs Latency Trade-off Scatter
-+  if (scored.length && mods.includes('performance') && document.getElementById('chTradeoff')) {
-+    plot('chTradeoff', res.map((r, i) => ({
-+      type: 'scatter', mode: 'markers+text', name: shortN[i],
-+      x: [r.performance.latency_s_mean ?? 0], y: [(r.overall ?? 0) * 100],
-+      text: [shortN[i]], textposition: 'top center',
-+      marker: { size: 14, color: MODEL_COLORS[i % 6] }
-+    })), { showlegend: false, xaxis: { title: 'Mean latency (s) · lower is faster', rangemode: 'tozero', gridcolor: grid }, yaxis: { title: 'Overall score', range: [0, 108], gridcolor: grid }, margin: { t: 20, r: 20, b: 48, l: 52 } });
-+  }
-+
-+  // 7. Horizontal Performance Bars
-+  const hbar = (id, fn, fmt) => {
-+    if (!document.getElementById(id)) return;
-+    const revNames = [...shortN].reverse();
-+    const revRes = [...res].reverse();
-+    const revCols = res.map((_, i) => MODEL_COLORS[i % 6]).reverse();
-+    plot(id, [{ type: 'bar', orientation: 'h', y: revNames, x: revRes.map(fn), marker: { color: revCols }, text: revRes.map(r => fmt(fn(r))), textposition: 'outside', cliponaxis: false }],
-+      { showlegend: false, xaxis: { gridcolor: grid, rangemode: 'tozero' }, yaxis: { automargin: true }, margin: { t: 14, r: 54, b: 36, l: 120 } });
-+  };
-+  hbar('chTTFT', r => r.performance.ttft_s_mean, fmtS);
-+  hbar('chLat', r => r.performance.latency_s_mean, fmtS);
-+  hbar('chTPS', r => r.performance.tokens_per_s_mean, v => v == null ? '' : v.toFixed(0));
-+  hbar('chCost', r => r.performance.cost_per_1k_requests_usd, fmtUSD);
- }
- 
- /* ===================== exports ===================== */
-@@ -1930,11 +2203,27 @@ async function init() {
-   } catch {
-     L.samples = {};
-   }
-+  try {
-+    L.benchmarks = await api('/api/v1/llm/benchmarks');
-+  } catch {
-+    L.benchmarks = [];
-+  }
-   try {
-     const ps = await api('/api/v1/llm/providers');
-     ps.forEach(p => L.saved[p.id] = p.has_saved_key);
-   } catch {
-   }
-+  try {
-+    const pl = await BackendHooks.listPromptSets();
-+    if (pl && Array.isArray(pl.items)) { Workspace.promptSets = pl.items; renderPromptLibrary(); }
-+  } catch {
-+  }
-+  try {
-+    const runs = await BackendHooks.listRuns();
-+    if (runs && Array.isArray(runs.items) && runs.items.length) { Workspace.runs = runs.items; renderRecentSidebar(); }
-+  } catch {
-+  }
-+  renderBenchmarks();
-   renderModels();
-   [...L.models, L.judge].forEach(m => loadModels(m, true));
-   updateSummary();
-@@ -1970,53 +2259,50 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-   if (!document.documentElement.dataset.theme) applyTheme();
- });
- /* =====================================================================
--   BACKEND HOOKS — Leave empty / plug in your backend endpoints later
-+   BACKEND HOOKS — Connected to live OpenEval FastAPI endpoints
-    ===================================================================== */
- const BackendHooks = {
--  // Connect your run history backend here later (e.g. GET /api/v1/runs)
-   async listRuns() {
--    // Example: return await api('/api/v1/runs');
--    return { stub: true, endpoint: 'GET /api/v1/runs', items: [] };
-+    const rows = await api('/api/v1/experiments');
-+    const items = (rows || []).map(r => {
-+      const isLlm = r.task_type === 'llm' || r.task_type === 'arena_vote';
-+      const m = r.metrics || {};
-+      const score = isLlm ? m.overall : (m.accuracy ?? m.r2 ?? (m.silhouette != null ? (m.silhouette + 1) / 2 : null));
-+      return {
-+        id: r.id,
-+        kind: isLlm ? 'llm' : 'traditional',
-+        title: r.name || (r.task_type + ' run'),
-+        score: typeof score === 'number' ? score : null,
-+        createdAt: r.created_at ? new Date(r.created_at + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-+        payload: null
-+      };
-+    });
-+    return { items };
-   },
--  // Connect run deletion here later (e.g. DELETE /api/v1/runs/:id)
-   async deleteRun(runId) {
--    // Example: return await api('/api/v1/runs/' + encodeURIComponent(runId), { method: 'DELETE' });
--    return { stub: true, endpoint: 'DELETE /api/v1/runs/' + runId };
-+    return await api('/api/v1/experiments/' + encodeURIComponent(runId), { method: 'DELETE' });
-   },
--  // Connect prompt library list here later (e.g. GET /api/v1/prompts)
-   async listPromptSets() {
--    // Example: return await api('/api/v1/prompts');
--    return { stub: true, endpoint: 'GET /api/v1/prompts', items: [] };
-+    return await api('/api/v1/prompts');
-   },
--  // Connect prompt library save here later (e.g. POST /api/v1/prompts)
-   async savePromptSet(promptSet) {
--    // Example: return await api('/api/v1/prompts', { method: 'POST', json: promptSet });
--    return { stub: true, endpoint: 'POST /api/v1/prompts', item: promptSet };
-+    return await api('/api/v1/prompts', { method: 'POST', json: { name: promptSet.name, category: promptSet.category, body: promptSet.body } });
-   },
--  // Connect prompt library delete here later (e.g. DELETE /api/v1/prompts/:id)
-   async deletePromptSet(setId) {
--    // Example: return await api('/api/v1/prompts/' + encodeURIComponent(setId), { method: 'DELETE' });
--    return { stub: true, endpoint: 'DELETE /api/v1/prompts/' + setId };
-+    return await api('/api/v1/prompts/' + encodeURIComponent(setId), { method: 'DELETE' });
-   },
--  // Connect side-by-side Model Arena execution here later (e.g. POST /api/v1/llm/compare)
-   async comparePrompt(payload) {
--    // Example: return await api('/api/v1/llm/compare', { method: 'POST', json: payload });
--    return { stub: true, endpoint: 'POST /api/v1/llm/compare', payload };
-+    return await api('/api/v1/llm/compare', { method: 'POST', json: payload });
-   },
--  // Connect Model Arena voting here later (e.g. POST /api/v1/llm/compare/vote)
-   async voteArena(votePayload) {
--    // Example: return await api('/api/v1/llm/compare/vote', { method: 'POST', json: votePayload });
--    return { stub: true, endpoint: 'POST /api/v1/llm/compare/vote', votePayload };
-+    return await api('/api/v1/llm/compare/vote', { method: 'POST', json: votePayload });
-   },
--  // Connect API key removal here later (e.g. DELETE /api/v1/settings/api-keys/:provider)
-   async deleteApiKey(provider) {
--    // Example: return await api('/api/v1/settings/api-keys/' + encodeURIComponent(provider), { method: 'DELETE' });
--    return { stub: true, endpoint: 'DELETE /api/v1/settings/api-keys/' + provider };
-+    return await api('/api/v1/settings/api-keys/' + encodeURIComponent(provider), { method: 'DELETE' });
-   },
--  // Connect workspace preferences persistence here later (e.g. PUT /api/v1/settings/preferences)
-   async saveWorkspaceSettings(prefs) {
--    // Example: return await api('/api/v1/settings/preferences', { method: 'PUT', json: prefs });
--    return { stub: true, endpoint: 'PUT /api/v1/settings/preferences', prefs };
-+    store.set('openeval.prefs', JSON.stringify(prefs));
-+    return { saved: true, prefs };
-   }
- };
- 
-@@ -2038,6 +2324,10 @@ $('#mobileMenuBtn').addEventListener('click', () => {
- });
- $('#sbBackdrop').addEventListener('click', closeMobileSidebar);
- $$('.sb-item[data-view]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.view)));
-+$('#sbBenchBtn').addEventListener('click', () => {
-+  setMode('llm');
-+  if (activeLlmPane !== 'benchmarks') setLlmPane('benchmarks');
-+});
- $('#sbNewEval').addEventListener('click', () => {
-   const cur = document.body.dataset.view;
-   setMode(cur === 'traditional' ? 'traditional' : 'llm');
-@@ -2079,6 +2369,7 @@ $('#sbRecentList').addEventListener('click', e => {
- });
- function openStoredRun(id) {
-   const r = Workspace.runs.find(x => x.id === id); if (!r) return;
-+  if (!r.payload) return toast('Summary synced from database — re-run to inspect full charts.');
-   if (r.kind === 'traditional') { T.result = r.payload; setMode('traditional'); renderTraditional(r.payload); }
-   else { L.result = r.payload; setMode('llm'); renderLLM(r.payload); }
- }
-@@ -2203,18 +2494,27 @@ $('#arenaRun').addEventListener('click', async () => {
-     model_a: { provider: $('#arenaProvA').value, model: modelA || PROVIDERS[$('#arenaProvA').value].hint[0] || '' },
-     model_b: { provider: $('#arenaProvB').value, model: modelB || PROVIDERS[$('#arenaProvB').value].hint[0] || '' }
-   };
--  const notice = $('#arenaNotice');
--  const res = await BackendHooks.comparePrompt(payload);
--  if (res && res.stub) {
-+  const notice = $('#arenaNotice'), btn = $('#arenaRun');
-+  notice.hidden = true;
-+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Comparing…';
-+  $('#arenaMetaA').textContent = 'Running…'; $('#arenaMetaB').textContent = 'Running…';
-+  try {
-+    const res = await BackendHooks.comparePrompt(payload);
-+    if (res && res.a) {
-+      $('#arenaOutA').textContent = res.a.error ? ('Error: ' + res.a.error) : (res.a.response || '');
-+      $('#arenaMetaA').textContent = res.a.error ? 'Error' : (fmtS(res.a.latency_s) + (res.a.out_tokens ? ' · ' + res.a.out_tokens + ' tok' : ''));
-+    }
-+    if (res && res.b) {
-+      $('#arenaOutB').textContent = res.b.error ? ('Error: ' + res.b.error) : (res.b.response || '');
-+      $('#arenaMetaB').textContent = res.b.error ? 'Error' : (fmtS(res.b.latency_s) + (res.b.out_tokens ? ' · ' + res.b.out_tokens + ' tok' : ''));
-+    }
-+  } catch (err) {
-     notice.hidden = false;
--    notice.textContent = 'Backend hook not connected yet: implement BackendHooks.comparePrompt (' + res.endpoint + ') to stream or fetch side-by-side responses.';
--    $('#arenaMetaA').textContent = 'Awaiting backend';
--    $('#arenaMetaB').textContent = 'Awaiting backend';
--    return;
-+    notice.textContent = err.message;
-+    $('#arenaMetaA').textContent = 'Failed'; $('#arenaMetaB').textContent = 'Failed';
-+  } finally {
-+    btn.disabled = false; btn.textContent = 'Compare models';
-   }
--  notice.hidden = true;
--  if (res && res.a) { $('#arenaOutA').textContent = res.a.response || ''; $('#arenaMetaA').textContent = fmtS(res.a.latency_s); }
--  if (res && res.b) { $('#arenaOutB').textContent = res.b.response || ''; $('#arenaMetaB').textContent = fmtS(res.b.latency_s); }
- });
- $('#arenaClear').addEventListener('click', () => {
-   $('#arenaPrompt').value = '';
-@@ -2226,7 +2526,12 @@ $('#arenaClear').addEventListener('click', () => {
- });
- $$('#arenaVotes button').forEach(b => b.addEventListener('click', async () => {
-   $$('#arenaVotes button').forEach(x => x.classList.toggle('voted', x === b));
--  const res = await BackendHooks.voteArena({ winner: b.dataset.vote, prompt: $('#arenaPrompt').value.trim() });
-+  const res = await BackendHooks.voteArena({
-+    winner: b.dataset.vote,
-+    prompt: $('#arenaPrompt').value.trim(),
-+    model_a: $('#arenaProvA').value + '/' + ($('#arenaModelA').value.trim() || PROVIDERS[$('#arenaProvA').value].hint[0] || ''),
-+    model_b: $('#arenaProvB').value + '/' + ($('#arenaModelB').value.trim() || PROVIDERS[$('#arenaProvB').value].hint[0] || '')
-+  });
-   toast(res && res.stub ? 'Vote recorded locally (connect BackendHooks.voteArena to store)' : 'Vote saved');
- }));
- 
-diff --git a/tests/test_traditional_and_benchmarks.py b/tests/test_traditional_and_benchmarks.py
-new file mode 100644
-index 0000000..3cf6784
---- /dev/null
-+++ b/tests/test_traditional_and_benchmarks.py
-@@ -0,0 +1,96 @@
-+from sqlalchemy import create_engine
-+from sqlalchemy.orm import sessionmaker
-+
-+from app.database import Base
-+from app.schemas.llm import LLMArenaCompareRequest, LLMEvaluationRequest
-+from app.schemas.traditional import TraditionalPredictionsRequest
-+from app.services import llm_eval_service, traditional_service
-+
-+
-+def make_db():
-+    engine = create_engine("sqlite:///:memory:")
-+    Base.metadata.create_all(engine)
-+    return sessionmaker(bind=engine)()
-+
-+
-+def test_traditional_classification_predictions_and_brief_summary():
-+    db = make_db()
-+    req = TraditionalPredictionsRequest(
-+        task="classification",
-+        y_true=[0, 1, 1, 0, 1, 0],
-+        y_pred=[0, 1, 0, 0, 1, 0],
-+        y_prob=[0.1, 0.9, 0.4, 0.2, 0.85, 0.15],
-+    )
-+    res = traditional_service.evaluate_predictions(db, req)
-+    assert res["task"] == "classification"
-+    assert res["n_samples"] == 6
-+    assert res["classification"]["roc_auc"] is not None
-+    assert res["classification"]["roc_curve"] is not None
-+    assert res["classification"]["log_loss"] is not None
-+    assert res["brief_summary"]["verdict"] in ("Strong", "Solid", "Needs improvement")
-+    assert len(res["brief_summary"]["bullets"]) >= 2
-+
-+
-+def test_traditional_regression_predictions_and_scatter():
-+    db = make_db()
-+    req = TraditionalPredictionsRequest(
-+        task="regression",
-+        y_true=[10.0, 20.0, 30.0, 40.0],
-+        y_pred=[11.0, 19.0, 31.0, 39.0],
-+    )
-+    res = traditional_service.evaluate_predictions(db, req)
-+    assert res["task"] == "regression"
-+    assert res["regression"]["mae"] == 1.0
-+    assert len(res["regression"]["scatter"]["actual"]) == 4
-+    assert res["brief_summary"]["score_pct"] > 90
-+
-+
-+def test_llm_benchmarks_list_and_summary():
-+    suites = llm_eval_service.list_benchmarks()
-+    ids = {s["id"] for s in suites}
-+    assert "general_quality" in ids
-+    assert "full_suite" in ids
-+    assert all(s["count"] >= 4 for s in suites)
-+
-+
-+def test_llm_evaluate_returns_benchmark_summary_and_prompt_series(monkeypatch):
-+    from tests.test_llm_eval_service import MockClient
-+
-+    db = make_db()
-+    MockClient.calls = []
-+    monkeypatch.setattr(llm_eval_service.httpx, "Client", MockClient)
-+    request = LLMEvaluationRequest.model_validate({
-+        "models": [
-+            {"provider": "openai", "model": "gpt-a", "api_key": "k1"},
-+            {"provider": "openai", "model": "gpt-b", "api_key": "k2"},
-+        ],
-+        "items": [
-+            {"id": "p1", "prompt": "Why are backups useful?", "reference": "Recovery."},
-+            {"id": "p2", "prompt": "What is 2 + 2?", "reference": "4"},
-+        ],
-+        "modules": ["quality", "performance"],
-+    })
-+    res = llm_eval_service.evaluate(db, request)
-+    summary = res["benchmark_summary"]
-+    assert len(summary["leaderboard"]) == 2
-+    assert summary["prompt_labels"] == ["P1", "P2"]
-+    assert len(summary["prompt_series"]) == 2
-+    assert summary["brief_summary"]["headline"]
-+    assert len(summary["brief_summary"]["bullets"]) >= 2
-+
-+
-+def test_llm_arena_compare_calls_both_models_live(monkeypatch):
-+    from tests.test_llm_eval_service import MockClient
-+
-+    db = make_db()
-+    MockClient.calls = []
-+    monkeypatch.setattr(llm_eval_service.httpx, "Client", MockClient)
-+    req = LLMArenaCompareRequest.model_validate({
-+        "prompt": "Say hello.",
-+        "model_a": {"provider": "openai", "model": "gpt-a", "api_key": "k1"},
-+        "model_b": {"provider": "openai", "model": "gpt-b", "api_key": "k2"},
-+    })
-+    res = llm_eval_service.compare_arena(db, req)
-+    assert len(MockClient.calls) == 2
-+    assert res["a"]["response"] == "Backups help restore lost data."
-+    assert res["b"]["response"] == "Backups help restore lost data."
++      const series = (bs.prompt_series || []).find(s => s.model ===

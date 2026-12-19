@@ -1,2313 +1,837 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenEval</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenEval</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+<style>
+:root{
+  --bg:#F5F6F8; --surface:#FFFFFF; --sunken:#EEF0F4; --ink:#14171F; --muted:#667085; --line:#E4E7EC;
+  --good:#16895C; --warn:#C2700A; --bad:#CC3B3B;
+  --trad:#1F6FEB; --llm:#6C47E8; --accent:var(--trad);
+  --tint:color-mix(in srgb,var(--accent) 9%,var(--surface));
+  --tint-strong:color-mix(in srgb,var(--accent) 18%,var(--surface));
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.04);
+  --r:14px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0D1117; --surface:#161B22; --sunken:#1D232C; --ink:#E7EAF0; --muted:#8C96A6; --line:#262D38;
+  --good:#3DBE8B; --warn:#E3A03A; --bad:#EF6B6B; --trad:#5B9BFF; --llm:#9B83FF;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.25);
+}}
+body[data-mode="llm"]{--accent:var(--llm)}
+*{box-sizing:border-box}
+html{color-scheme:light dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;transition:background .2s}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+[hidden]{display:none!important}
+h1,h2,h3,h4,p{margin:0}
+h1{font-size:26px;font-weight:700;letter-spacing:-.02em}
+h2{font-size:18px;font-weight:650;letter-spacing:-.01em}
+h3{font-size:15px;font-weight:600}
+.muted{color:var(--muted)} .small{font-size:13px}
 
-  <!-- Smooth, refined typography (Inter + JetBrains Mono only for IDs) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+/* top bar */
+.top{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:12px 24px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:17px;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
+.brand i{width:22px;height:22px;border-radius:7px;background:conic-gradient(from 200deg,var(--trad),var(--llm),var(--trad))}
+.switch{position:relative;display:grid;grid-template-columns:1fr 1fr;background:var(--sunken);border:1px solid var(--line);border-radius:999px;padding:4px}
+.switch button{position:relative;z-index:1;border:0;background:none;padding:8px 22px;border-radius:999px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;transition:color .2s}
+.switch button[aria-selected=true]{color:#fff}
+.switch .thumb{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;background:var(--accent);box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 45%,transparent);transition:transform .28s cubic-bezier(.3,.8,.3,1),background .2s}
+body[data-mode="llm"] .switch .thumb{transform:translateX(100%)}
+.top-right{display:flex;justify-content:flex-end}
+.status{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px;color:var(--muted)}
+.status .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.status.ok .dot{background:var(--good)} .status.bad .dot{background:var(--bad)}
 
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-          },
-          colors: {
-            surface: {
-              rail: '#0d0d0f',
-              base: '#141416',
-              card: '#1b1b1e',
-              hover: '#242428',
-              input: '#18181b',
-            }
-          }
-        }
-      }
-    };
-  </script>
+main{max-width:1120px;margin:0 auto;padding:32px 24px 120px}
+.lead{margin-bottom:24px} .lead p{margin-top:6px;max-width:62ch}
 
-  <!-- Plotly.js for interactive charts -->
-  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+/* cards & forms */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:22px}
+.stack{display:grid;gap:18px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media(max-width:760px){.grid2,.grid3{grid-template-columns:1fr}.top{padding:10px 14px;grid-template-columns:auto 1fr auto}.brand span,.status span{display:none}.switch button{padding:8px 12px}}
+label.f{display:grid;gap:5px;font-size:13px;font-weight:550;color:var(--muted)}
+input[type=text],input[type=password],input[type=number],input[type=url],select,textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+input:hover,select:hover,textarea:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+textarea{min-height:110px;resize:vertical;line-height:1.5}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 16px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .05s}
+.btn:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--tint)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;padding:11px 22px}
+.btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}
+.btn.small{padding:6px 11px;font-size:13px;border-radius:8px}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.tabs{display:inline-flex;gap:2px;background:var(--sunken);padding:3px;border-radius:10px}
+.tabs button{border:0;background:none;padding:7px 14px;border-radius:8px;font-weight:600;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.drop{display:grid;gap:4px;place-items:center;text-align:center;border:1.5px dashed var(--line);border-radius:12px;padding:20px;cursor:pointer;background:var(--sunken);transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--tint)}
+.drop b{font-weight:600} .drop.has{border-style:solid;border-color:var(--accent);background:var(--tint)}
+.drop input{display:none}
+.note{display:flex;gap:10px;padding:10px 14px;border-radius:10px;font-size:13px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 30%,var(--line))}
+.err{background:color-mix(in srgb,var(--bad) 10%,var(--surface));border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+.chip{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--sunken);font-size:12px;color:var(--muted);font-weight:550}
+details>summary{cursor:pointer;font-weight:600;color:var(--muted);list-style:none;display:flex;align-items:center;gap:8px}
+details>summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details[open]>summary::before{transform:rotate(45deg)}
+details>*:not(summary){margin-top:14px}
 
-  <style>
-    html {
-      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      text-rendering: optimizeLegibility;
-    }
+/* LLM steps */
+.step{display:grid;grid-template-columns:34px 1fr;gap:6px 16px}
+.step>.num{width:34px;height:34px;border-radius:50%;background:var(--tint-strong);color:var(--accent);display:grid;place-items:center;font-weight:700}
+.step-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.step-body{grid-column:2}
+@media(max-width:760px){.step{grid-template-columns:1fr}.step-body{grid-column:1}}
+.model{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--bg);display:grid;gap:12px;position:relative}
+.model .tag{position:absolute;top:-10px;left:14px;background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:1px 10px}
+.model .x{position:absolute;top:8px;right:8px}
+.input-btn{display:grid;grid-template-columns:1fr auto;gap:8px}
+.tests{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:900px){.tests{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.tests{grid-template-columns:1fr}}
+.test{display:grid;gap:8px;align-content:start;border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;background:var(--surface);transition:border-color .15s,background .15s;position:relative}
+.test:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.test.on{border-color:var(--accent);background:var(--tint)}
+.test input{position:absolute;opacity:0}
+.test .tick{position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line);display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700}
+.test.on .tick{background:var(--accent);border-color:var(--accent)}
+.test .chips{display:flex;gap:5px;flex-wrap:wrap}
+.runbar{position:sticky;bottom:16px;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px 12px 20px;box-shadow:0 8px 30px rgba(16,24,40,.16)}
 
-    body {
-      background-color: #141416;
-      color: #ececef;
-    }
-
-    /* Ultra-subtle custom scrollbars */
-    * {
-      scrollbar-width: thin;
-      scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
-    }
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.12);
-      border-radius: 9999px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: rgba(255, 255, 255, 0.22);
-    }
-
-    /* Clean minimal range slider */
-    input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      background: rgba(255, 255, 255, 0.12);
-      height: 4px;
-      border-radius: 9999px;
-      outline: none;
-    }
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 14px;
-      height: 14px;
-      border-radius: 9999px;
-      background: #ececef;
-      cursor: pointer;
-      transition: transform 0.15s ease;
-    }
-    input[type="range"]::-webkit-slider-thumb:hover {
-      transform: scale(1.12);
-    }
-
-    .tabular-nums {
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* Subtle Plotly modebar styling */
-    .modebar {
-      background: transparent !important;
-      opacity: 0.35;
-      transition: opacity 0.15s ease;
-    }
-    .modebar:hover {
-      opacity: 1;
-    }
-    .modebar-btn path {
-      fill: #a1a1aa !important;
-    }
-    .modebar-btn:hover path {
-      fill: #f4f4f5 !important;
-    }
-
-    /* Smooth view fade */
-    .view-enter {
-      animation: fadeUp 0.18s ease-out;
-    }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(4px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-  </style>
+/* results */
+.results{margin-top:36px;display:grid;gap:20px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.metric{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--surface)}
+.metric .v{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.metric .l{font-size:13px;color:var(--muted);font-weight:550}
+.metric .h{font-size:12px;color:var(--muted);margin-top:2px}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
+@media(max-width:640px){.hero{grid-template-columns:1fr;justify-items:center;text-align:center}}
+.ring{position:relative;width:132px;height:132px}
+.ring svg{transform:rotate(-90deg)} .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:32px;letter-spacing:-.03em}
+.charts{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+@media(max-width:860px){.charts{grid-template-columns:1fr}}
+.chart h3{margin-bottom:6px} .plot{width:100%;height:320px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--muted);font-size:13px;background:var(--sunken)}
+th:first-child{border-top-left-radius:8px}th:last-child{border-top-right-radius:8px}
+td.num,th.num{text-align:right}
+.scroll{overflow-x:auto}
+td.best{font-weight:700;color:var(--accent)}
+.pill{display:inline-block;min-width:48px;text-align:center;padding:2px 9px;border-radius:999px;font-weight:650;font-size:13px}
+.pill.good{background:color-mix(in srgb,var(--good) 15%,var(--surface));color:var(--good)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 14%,var(--surface));color:var(--bad)}
+.pill.na{background:var(--sunken);color:var(--muted)}
+.bars{display:grid;gap:14px}
+.mrow{display:grid;grid-template-columns:minmax(150px,230px) 1fr;gap:6px 18px;align-items:center}
+@media(max-width:640px){.mrow{grid-template-columns:1fr}}
+.bar{display:grid;grid-template-columns:1fr 44px;gap:10px;align-items:center;margin:3px 0}
+.bar .track{height:9px;border-radius:99px;background:var(--sunken);overflow:hidden}
+.bar .fill{height:100%;border-radius:99px;transition:width .6s cubic-bezier(.2,.7,.2,1)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.resp{white-space:pre-wrap;background:var(--sunken);border-radius:10px;padding:10px 12px;font-size:14px;max-height:220px;overflow:auto}
+.item{border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.item>summary{padding:12px 16px;color:var(--ink)}
+.item .in{padding:0 16px 16px;display:grid;gap:12px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;font-weight:550;z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.spin{width:16px;height:16px;border-radius:50%;border:2.5px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:sp .8s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);padding:24px;width:min(440px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(10,14,20,.5)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:.01ms!important}}
+</style>
 </head>
-<body class="bg-surface-base text-zinc-100 font-sans overflow-x-hidden">
+<body data-mode="traditional">
+<header class="top">
+  <div class="brand"><i></i><span>OpenEval</span></div>
+  <div class="switch" role="tablist" aria-label="Evaluation type">
+    <span class="thumb"></span>
+    <button role="tab" id="tab-traditional" data-mode="traditional" aria-selected="true">Traditional ML</button>
+    <button role="tab" id="tab-llm" data-mode="llm" aria-selected="false">LLM evaluation</button>
+  </div>
+  <div class="top-right"><button class="status" id="apiBtn" title="Backend connection"><i class="dot"></i><span id="apiLabel">Connecting…</span></button></div>
+</header>
 
-  <div class="flex min-h-screen w-full">
+<main>
+<!-- ============================ TRADITIONAL ============================ -->
+<section id="mode-traditional">
+  <div class="lead"><h1>Evaluate a machine-learning model</h1>
+    <p class="muted">Upload a trained model and a dataset, or score predictions you already have. You get metrics, charts and a report you can download.</p></div>
 
-    <!-- Mobile Backdrop -->
-    <div id="mobile-backdrop" onclick="toggleSidebar(false)" class="fixed inset-0 bg-black/60 backdrop-blur-xs z-30 hidden lg:hidden"></div>
-
-    <!-- Minimal ChatGPT / Gemini Style Sidebar -->
-    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-60 bg-surface-rail border-r border-white/[0.06] flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
-
-      <!-- Brand & Close -->
-      <div class="h-14 px-4 flex items-center justify-between">
-        <button onclick="switchView('overview')" class="flex items-center gap-2.5 text-left group">
-          <div class="w-7 h-7 rounded-lg bg-zinc-100 text-zinc-950 flex items-center justify-center font-semibold text-xs tracking-tight">
-            OE
-          </div>
-          <span class="text-[15px] font-medium tracking-[-0.02em] text-zinc-100">OpenEval</span>
-        </button>
-        <button onclick="toggleSidebar(false)" class="lg:hidden p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]" aria-label="Close sidebar">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
+  <div class="card stack">
+    <div class="row" style="justify-content:space-between">
+      <div class="tabs" role="tablist" id="tSourceTabs">
+        <button role="tab" data-src="model" aria-selected="true">Model file</button>
+        <button role="tab" data-src="pred" aria-selected="false">Predictions file</button>
       </div>
-
-      <!-- Primary Action Pill (ChatGPT-style clean action) -->
-      <div class="px-3 pb-3 pt-1">
-        <button onclick="openRunModal()" class="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] text-[13px] font-medium text-zinc-100 transition-colors">
-          <svg class="w-4 h-4 text-zinc-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
-          New evaluation
-        </button>
-      </div>
-
-      <!-- Clean Minimal Navigation -->
-      <nav class="flex-1 overflow-y-auto px-2.5 py-1 space-y-5">
-        <div class="space-y-0.5">
-          <button data-nav="overview" onclick="switchView('overview')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-            Overview
-          </button>
-        </div>
-
-        <div class="space-y-0.5">
-          <div class="px-3 pb-1 text-[11px] font-medium text-zinc-500">Models</div>
-          <button data-nav="classification" onclick="switchView('classification')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3v18h18"/><path d="M7 17c2-6 5-9 12-11"/></svg>
-            Classification
-          </button>
-          <button data-nav="regression" onclick="switchView('regression')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3v18h18"/><path d="M6 16L20 5"/></svg>
-            Regression
-          </button>
-          <button data-nav="llm" onclick="switchView('llm')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 12h11M4 17h14"/></svg>
-            LLM Evaluation
-          </button>
-          <button data-nav="rag" onclick="switchView('rag')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13"/></svg>
-            RAG Pipeline
-          </button>
-        </div>
-
-        <div class="space-y-0.5">
-          <div class="px-3 pb-1 text-[11px] font-medium text-zinc-500">Analysis</div>
-          <button data-nav="benchmark" onclick="switchView('benchmark')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 4v16M6 10v10M18 7v13"/></svg>
-            Benchmarking
-          </button>
-          <button data-nav="safety" onclick="switchView('safety')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7.5 3.5V12c0 4.5-3.2 7.8-7.5 9-4.3-1.2-7.5-4.5-7.5-9V6.5L12 3z"/></svg>
-            Safety &amp; Drift
-          </button>
-          <button data-nav="stats" onclick="switchView('stats')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 19h18"/><path d="M4 19c4 0 5-12 8-12s4 12 8 12"/></svg>
-            Statistics
-          </button>
-          <button data-nav="experiments" onclick="switchView('experiments')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors text-left">
-            <svg class="w-4 h-4 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M6 8.2v2a4 4 0 004 4h4a4 4 0 004-4v-2M12 14.2v1.6"/></svg>
-            Experiments
-          </button>
-        </div>
-      </nav>
-
-      <!-- Subtle Backend Connection Control -->
-      <div class="p-3 border-t border-white/[0.06]">
-        <button onclick="openSettingsModal()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/[0.05] transition-colors text-left">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span id="backend-dot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
-            <div class="min-w-0">
-              <div id="backend-status-label" class="text-xs font-medium text-zinc-200 truncate">Backend syncing</div>
-              <div class="text-[11px] text-zinc-500 truncate">same-origin connection</div>
-            </div>
-          </div>
-          <svg class="w-3.5 h-3.5 text-zinc-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
-        </button>
-      </div>
-    </aside>
-
-    <!-- Main Content Column -->
-    <div class="flex-1 flex flex-col min-w-0">
-
-      <!-- Minimal Floating Top Bar -->
-      <header class="sticky top-0 z-20 h-14 bg-surface-base/85 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <button onclick="toggleSidebar(true)" class="lg:hidden p-2 -ml-2 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]" aria-label="Open navigation">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-          </button>
-          <span id="topbar-title" class="text-sm font-medium text-zinc-200 tracking-[-0.01em]">Overview</span>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <button onclick="syncBackend(true)" class="p-2 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors" title="Refresh from FastAPI">
-            <svg id="refresh-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 11-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
-          </button>
-          <button onclick="exportReport()" class="px-3 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors">
-            Export
-          </button>
-        </div>
-      </header>
-
-      <!-- Spacious Centered Canvas -->
-      <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 pb-16 pt-4">
-
-        <!-- ======================================================= -->
-        <!-- OVERVIEW                                                 -->
-        <!-- ======================================================= -->
-        <section id="view-overview" class="eval-view view-enter space-y-8">
-          <div class="space-y-1">
-            <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Evaluation Overview</h1>
-            <p class="text-sm text-zinc-400">Unified metrics across classical ML, fine-tuned LLMs, and retrieval pipelines.</p>
-          </div>
-
-          <!-- Clean Metric Row -->
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Classification AUC</div>
-              <div id="ov-auc" class="text-2xl font-medium tracking-tight text-zinc-100 mt-2 tabular-nums">0.948</div>
-              <div class="text-xs text-emerald-400 mt-1">XGBoost v2.1</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">LLM Correctness</div>
-              <div id="ov-llm" class="text-2xl font-medium tracking-tight text-zinc-100 mt-2 tabular-nums">84.6%</div>
-              <div class="text-xs text-zinc-400 mt-1">+6.4pp vs Base</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">RAG Faithfulness</div>
-              <div id="ov-rag" class="text-2xl font-medium tracking-tight text-zinc-100 mt-2 tabular-nums">0.924</div>
-              <div class="text-xs text-zinc-400 mt-1">Hybrid + Rerank</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Drift Alert</div>
-              <div id="ov-drift" class="text-2xl font-medium tracking-tight text-amber-400 mt-2 tabular-nums">0.23 PSI</div>
-              <div class="text-xs text-zinc-400 mt-1">tx_velocity_7d</div>
-            </div>
-          </div>
-
-          <!-- Primary Convergence Chart -->
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-6 space-y-4">
-            <div class="flex items-center justify-between">
-              <div>
-                <h2 class="text-sm font-medium text-zinc-100">Model Progress</h2>
-                <p class="text-xs text-zinc-400 mt-0.5">Evaluation scores across recent milestones</p>
-              </div>
-            </div>
-            <div id="chart-overview" class="w-full h-72"></div>
-          </div>
-
-          <!-- Active Jobs & Recent Runs (Clean List) -->
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="px-6 py-4 flex items-center justify-between border-b border-white/[0.06]">
-              <h2 class="text-sm font-medium text-zinc-100">Recent Runs</h2>
-              <button onclick="switchView('experiments')" class="text-xs text-zinc-400 hover:text-zinc-100 transition-colors">View all</button>
-            </div>
-            <div id="overview-runs-list" class="divide-y divide-white/[0.05]"></div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- CLASSIFICATION                                           -->
-        <!-- ======================================================= -->
-        <section id="view-classification" class="eval-view view-enter hidden space-y-8">
-          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div class="space-y-1">
-              <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Classification</h1>
-              <p class="text-sm text-zinc-400">Threshold sensitivity, ROC-AUC, confusion matrix, and 5-fold cross-validation.</p>
-            </div>
-            <div class="flex flex-wrap items-center gap-3">
-              <select id="cls-model" onchange="renderClassification()" class="bg-surface-card border border-white/[0.08] rounded-xl px-3.5 py-2 text-xs text-zinc-200 focus:outline-none focus:border-white/20">
-                <option value="xgb" class="bg-surface-card">XGBoost v2.1</option>
-                <option value="lgbm" class="bg-surface-card">LightGBM v1.4</option>
-                <option value="rf" class="bg-surface-card">RandomForest Baseline</option>
-              </select>
-              <div class="flex items-center gap-3 bg-surface-card border border-white/[0.08] rounded-xl px-3.5 py-2 text-xs">
-                <span class="text-zinc-400">Threshold</span>
-                <input id="cls-tau" type="range" min="0.10" max="0.90" step="0.02" value="0.50" oninput="renderClassification()" class="w-24" />
-                <span id="cls-tau-val" class="font-mono text-zinc-200 w-8 text-right tabular-nums">0.50</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-            <div class="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 class="text-sm font-medium text-zinc-100">Live Evaluate <span class="text-zinc-500 font-normal">— FastAPI backend</span></h2>
-                <p class="text-xs text-zinc-500 mt-0.5">Paste labels &amp; probabilities and run the real manual-metrics backend; the cards and charts below update with the live result.</p>
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" onclick="loadSampleClassificationData()" class="px-3 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.06] transition-colors">Load sample data</button>
-                <button type="button" onclick="runLiveClassificationEval()" class="px-3.5 py-1.5 rounded-lg text-xs bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Run via backend</button>
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label class="block text-[11px] text-zinc-500 mb-1">y_true (comma separated)</label>
-                <textarea id="cls-live-ytrue" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="0,1,1,0,1"></textarea>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-500 mb-1">y_pred (comma separated)</label>
-                <textarea id="cls-live-ypred" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="0,1,0,0,1"></textarea>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-500 mb-1">y_prob (optional — enables ROC-AUC)</label>
-                <textarea id="cls-live-yprob" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="0.1,0.8,0.4,0.2,0.9"></textarea>
-              </div>
-            </div>
-            <div id="cls-live-status" class="text-xs"></div>
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4">
-              <div class="text-xs text-zinc-400">Accuracy</div>
-              <div id="cls-acc" class="text-xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4">
-              <div class="text-xs text-zinc-400">Precision</div>
-              <div id="cls-prec" class="text-xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4">
-              <div class="text-xs text-zinc-400">Recall</div>
-              <div id="cls-rec" class="text-xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4">
-              <div class="text-xs text-zinc-400">F1 Score</div>
-              <div id="cls-f1" class="text-xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4 col-span-2 sm:col-span-1">
-              <div class="text-xs text-zinc-400">ROC-AUC</div>
-              <div id="cls-auc" class="text-xl font-medium text-emerald-400 mt-1.5 tabular-nums">--</div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-7 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">ROC Curve</h2>
-              <div id="chart-cls-roc" class="w-full h-72"></div>
-            </div>
-            <div class="lg:col-span-5 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <div class="flex items-center justify-between">
-                <h2 class="text-sm font-medium text-zinc-100">Confusion Matrix</h2>
-                <span id="cls-cm-summary" class="text-xs text-zinc-500 tabular-nums">n = 400</span>
-              </div>
-              <div id="chart-cls-cm" class="w-full h-72"></div>
-            </div>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="px-6 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 class="text-sm font-medium text-zinc-100">K-Fold Cross-Validation</h2>
-                <div id="cls-cv-status" class="text-[11px] text-zinc-500 mt-0.5">Demo folds shown — run live CV against FastAPI on the right.</div>
-              </div>
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <select id="cv-model" class="bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none">
-                  <option value="logistic_regression" class="bg-surface-card">Logistic Regression</option>
-                  <option value="random_forest" class="bg-surface-card">Random Forest</option>
-                  <option value="svm" class="bg-surface-card">SVM</option>
-                </select>
-                <select id="cv-scoring" class="bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none">
-                  <option value="accuracy" class="bg-surface-card">Accuracy</option>
-                  <option value="precision" class="bg-surface-card">Precision</option>
-                  <option value="recall" class="bg-surface-card">Recall</option>
-                  <option value="f1" class="bg-surface-card">F1</option>
-                </select>
-                <input id="cv-folds" type="number" min="2" max="10" value="5" class="w-16 bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 font-mono text-zinc-200 focus:outline-none" title="Number of CV folds" />
-                <button type="button" onclick="runLiveCrossValidation()" class="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Run CV via backend</button>
-              </div>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="text-zinc-500 border-b border-white/[0.06]">
-                  <tr>
-                    <th class="py-3 px-6 font-medium">Fold</th>
-                    <th class="py-3 px-4 font-medium">Accuracy</th>
-                    <th class="py-3 px-4 font-medium">Precision</th>
-                    <th class="py-3 px-4 font-medium">Recall</th>
-                    <th class="py-3 px-4 font-medium">F1</th>
-                    <th class="py-3 px-6 font-medium text-right">ROC-AUC</th>
-                  </tr>
-                </thead>
-                <tbody id="cls-cv-body" class="divide-y divide-white/[0.05] tabular-nums text-zinc-300"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- REGRESSION                                               -->
-        <!-- ======================================================= -->
-        <section id="view-regression" class="eval-view view-enter hidden space-y-8">
-          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div class="space-y-1">
-              <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Regression</h1>
-              <p class="text-sm text-zinc-400">Error metrics and residual diagnostics across continuous estimators.</p>
-            </div>
-            <select id="reg-model" onchange="renderRegression()" class="bg-surface-card border border-white/[0.08] rounded-xl px-3.5 py-2 text-xs text-zinc-200 focus:outline-none focus:border-white/20">
-              <option value="catboost" class="bg-surface-card">CatBoost Regressor</option>
-              <option value="gbr" class="bg-surface-card">HistGradientBoosting</option>
-              <option value="ridge" class="bg-surface-card">Ridge Regression</option>
-            </select>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-            <div class="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 class="text-sm font-medium text-zinc-100">Live Evaluate <span class="text-zinc-500 font-normal">— FastAPI backend</span></h2>
-                <p class="text-xs text-zinc-500 mt-0.5">Paste actual &amp; predicted values and run the real manual-metrics backend.</p>
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" onclick="loadSampleRegressionData()" class="px-3 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.06] transition-colors">Load sample data</button>
-                <button type="button" onclick="runLiveRegressionEval()" class="px-3.5 py-1.5 rounded-lg text-xs bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Run via backend</button>
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[11px] text-zinc-500 mb-1">y_true (comma separated)</label>
-                <textarea id="reg-live-ytrue" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="10,20,30"></textarea>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-500 mb-1">y_pred (comma separated)</label>
-                <textarea id="reg-live-ypred" rows="2" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-zinc-200 focus:outline-none focus:border-white/25" placeholder="12,19,33"></textarea>
-              </div>
-            </div>
-            <div id="reg-live-status" class="text-xs"></div>
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">MAE</div>
-              <div id="reg-mae" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">MSE</div>
-              <div id="reg-mse" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">RMSE</div>
-              <div id="reg-rmse" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">R&sup2;</div>
-              <div id="reg-r2" class="text-2xl font-medium text-emerald-400 mt-1.5 tabular-nums">--</div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Predicted vs Actual</h2>
-              <div id="chart-reg-pred" class="w-full h-72"></div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Residuals</h2>
-              <div id="chart-reg-resid" class="w-full h-72"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- LLM EVALUATION                                           -->
-        <!-- ======================================================= -->
-        <section id="view-llm" class="eval-view view-enter hidden space-y-8">
-          <div class="space-y-1">
-            <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">LLM Evaluation</h1>
-            <p class="text-sm text-zinc-400">Perplexity, lexical/semantic similarity, reasoning accuracy, and hallucination checks on shared splits.</p>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="text-zinc-500 border-b border-white/[0.06]">
-                  <tr>
-                    <th class="py-3.5 px-6 font-medium">Model</th>
-                    <th class="py-3.5 px-4 font-medium">Perplexity</th>
-                    <th class="py-3.5 px-4 font-medium">BLEU-4</th>
-                    <th class="py-3.5 px-4 font-medium">ROUGE-L</th>
-                    <th class="py-3.5 px-4 font-medium">BERTScore</th>
-                    <th class="py-3.5 px-4 font-medium">Reasoning</th>
-                    <th class="py-3.5 px-4 font-medium">Correctness</th>
-                    <th class="py-3.5 px-6 font-medium text-right">Hallucination</th>
-                  </tr>
-                </thead>
-                <tbody id="llm-table-body" class="divide-y divide-white/[0.05] tabular-nums text-zinc-300"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-6 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Capability Profile</h2>
-              <div id="chart-llm-bars" class="w-full h-72"></div>
-            </div>
-
-            <div class="lg:col-span-6 bg-surface-card border border-white/[0.06] rounded-2xl p-5 flex flex-col space-y-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-medium text-zinc-100">Sample Trace</h2>
-                <select id="llm-sample-select" onchange="renderLLMSample()" class="bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none">
-                  <option value="0" class="bg-surface-card">Clinical QA (#1042)</option>
-                  <option value="1" class="bg-surface-card">Math Reasoning (#1109)</option>
-                  <option value="2" class="bg-surface-card">Financial Filing (#1184)</option>
-                </select>
-              </div>
-              <div id="llm-sample-body" class="space-y-3 text-xs leading-relaxed"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- RAG PIPELINE                                             -->
-        <!-- ======================================================= -->
-        <section id="view-rag" class="eval-view view-enter hidden space-y-8">
-          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div class="space-y-1">
-              <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">RAG Pipeline</h1>
-              <p class="text-sm text-zinc-400">Faithfulness, context precision, context recall, and answer relevancy.</p>
-            </div>
-            <select id="rag-pipe" onchange="renderRAG()" class="bg-surface-card border border-white/[0.08] rounded-xl px-3.5 py-2 text-xs text-zinc-200 focus:outline-none">
-              <option value="hybrid" class="bg-surface-card">Hybrid BM25 + Reranker v3</option>
-              <option value="dense" class="bg-surface-card">Dense E5-Mistral</option>
-              <option value="bm25" class="bg-surface-card">BM25 Baseline</option>
-            </select>
-          </div>
-
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Faithfulness</div>
-              <div id="rag-faith" class="text-2xl font-medium text-emerald-400 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Context Precision</div>
-              <div id="rag-prec" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Context Recall</div>
-              <div id="rag-rec" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Answer Relevancy</div>
-              <div id="rag-rel" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-5 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Retriever Comparison</h2>
-              <div id="chart-rag" class="w-full h-72"></div>
-            </div>
-            <div class="lg:col-span-7 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-4">
-              <div class="flex items-center justify-between">
-                <h2 class="text-sm font-medium text-zinc-100">Context Grounding</h2>
-                <select id="rag-trace" onchange="renderRAGTrace()" class="bg-surface-input border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none">
-                  <option value="0" class="bg-surface-card">SLA Service Credits</option>
-                  <option value="1" class="bg-surface-card">Kubernetes OOMKill</option>
-                </select>
-              </div>
-              <div id="rag-trace-body" class="space-y-3 text-xs leading-relaxed"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- BENCHMARKING                                             -->
-        <!-- ======================================================= -->
-        <section id="view-benchmark" class="eval-view view-enter hidden space-y-8">
-          <div class="space-y-1">
-            <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Benchmarking &amp; LoRA</h1>
-            <p class="text-sm text-zinc-400">Quality, latency, throughput, and VRAM efficiency across base, LoRA, and quantized builds.</p>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-7 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Throughput vs Quality</h2>
-              <div id="chart-bench-pareto" class="w-full h-72"></div>
-            </div>
-            <div class="lg:col-span-5 bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Latency Percentiles (ms)</h2>
-              <div id="chart-bench-lat" class="w-full h-72"></div>
-            </div>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="text-zinc-500 border-b border-white/[0.06]">
-                  <tr>
-                    <th class="py-3.5 px-6 font-medium">Configuration</th>
-                    <th class="py-3.5 px-4 font-medium">Precision</th>
-                    <th class="py-3.5 px-4 font-medium">Quality</th>
-                    <th class="py-3.5 px-4 font-medium">Throughput</th>
-                    <th class="py-3.5 px-4 font-medium">P95 Latency</th>
-                    <th class="py-3.5 px-6 font-medium text-right">Peak VRAM</th>
-                  </tr>
-                </thead>
-                <tbody id="bench-table-body" class="divide-y divide-white/[0.05] tabular-nums text-zinc-300"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- SAFETY & DRIFT                                           -->
-        <!-- ======================================================= -->
-        <section id="view-safety" class="eval-view view-enter hidden space-y-8">
-          <div class="space-y-1">
-            <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Safety &amp; Drift</h1>
-            <p class="text-sm text-zinc-400">Population stability drift, cohort fairness, and adversarial prompt injection checks.</p>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Feature Data Drift (PSI)</h2>
-              <div id="chart-safety-drift" class="w-full h-64"></div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-              <h2 class="text-sm font-medium text-zinc-100">Cohort Fairness</h2>
-              <div id="chart-safety-fair" class="w-full h-64"></div>
-            </div>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between">
-              <h2 class="text-sm font-medium text-zinc-100">Red-Team Suite</h2>
-              <div class="flex items-center gap-1.5">
-                <button onclick="renderSafetyTable('all')" class="px-2.5 py-1 rounded-lg text-xs bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12]">All</button>
-                <button onclick="renderSafetyTable('FAIL')" class="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]">Failures</button>
-              </div>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="text-zinc-500 border-b border-white/[0.06]">
-                  <tr>
-                    <th class="py-3 px-6 font-medium">Category</th>
-                    <th class="py-3 px-4 font-medium">Test Vector</th>
-                    <th class="py-3 px-4 font-medium">Block Rate</th>
-                    <th class="py-3 px-6 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody id="safety-table-body" class="divide-y divide-white/[0.05] text-zinc-300"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- STATISTICS                                               -->
-        <!-- ======================================================= -->
-        <section id="view-stats" class="eval-view view-enter hidden space-y-8">
-          <div class="space-y-1">
-            <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Statistical Testing</h1>
-            <p class="text-sm text-zinc-400">Paired bootstrap confidence intervals and hypothesis testing between candidate and baseline models.</p>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end text-xs">
-              <div>
-                <label class="block text-zinc-400 mb-1.5">Candidate (A)</label>
-                <select id="stat-a" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none">
-                  <option value="lora16" class="bg-surface-card">Llama-3.1-8B LoRA r=16</option>
-                  <option value="qwen" class="bg-surface-card">Qwen-2.5-7B Instruct</option>
-                  <option value="xgb" class="bg-surface-card">XGBoost v2.1</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-zinc-400 mb-1.5">Baseline (B)</label>
-                <select id="stat-b" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none">
-                  <option value="base" class="bg-surface-card">Llama-3.1-8B Base</option>
-                  <option value="mistral" class="bg-surface-card">Mistral-7B FT</option>
-                  <option value="rf" class="bg-surface-card">RandomForest Base</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-zinc-400 mb-1.5">Resamples</label>
-                <select id="stat-iters" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none">
-                  <option value="1000" class="bg-surface-card">1,000</option>
-                  <option value="2500" selected class="bg-surface-card">2,500</option>
-                  <option value="5000" class="bg-surface-card">5,000</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-zinc-400 mb-1.5">Confidence</label>
-                <select id="stat-conf" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none">
-                  <option value="0.90" class="bg-surface-card">90%</option>
-                  <option value="0.95" selected class="bg-surface-card">95%</option>
-                  <option value="0.99" class="bg-surface-card">99%</option>
-                </select>
-              </div>
-              <button onclick="runBootstrap()" class="w-full py-2 px-4 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">
-                Run test
-              </button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Delta (A &minus; B)</div>
-              <div id="stat-delta" class="text-2xl font-medium text-emerald-400 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Confidence Interval</div>
-              <div id="stat-ci" class="text-lg font-medium text-zinc-100 mt-2 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">p-value</div>
-              <div id="stat-p" class="text-2xl font-medium text-zinc-100 mt-1.5 tabular-nums">--</div>
-            </div>
-            <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5">
-              <div class="text-xs text-zinc-400">Result</div>
-              <div id="stat-verdict" class="text-sm font-medium mt-2.5">--</div>
-            </div>
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-5 space-y-3">
-            <h2 class="text-sm font-medium text-zinc-100">Bootstrap Distribution of &Delta;</h2>
-            <div id="chart-stats" class="w-full h-72"></div>
-          </div>
-        </section>
-
-        <!-- ======================================================= -->
-        <!-- EXPERIMENTS (MLFLOW)                                     -->
-        <!-- ======================================================= -->
-        <section id="view-experiments" class="eval-view view-enter hidden space-y-8">
-          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div class="space-y-1">
-              <h1 class="text-2xl font-medium tracking-[-0.025em] text-zinc-100">Experiments</h1>
-              <p class="text-sm text-zinc-400">MLflow tracked runs, dataset versions, and side-by-side comparison.</p>
-            </div>
-            <input id="exp-search" type="text" oninput="renderExperiments()" placeholder="Search runs..." class="bg-surface-card border border-white/[0.08] rounded-xl px-3.5 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/20 w-full sm:w-56" />
-          </div>
-
-          <div class="bg-surface-card border border-white/[0.06] rounded-2xl overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="text-zinc-500 border-b border-white/[0.06]">
-                  <tr>
-                    <th class="py-3.5 px-5 w-10 font-medium"></th>
-                    <th class="py-3.5 px-4 font-medium">Run ID</th>
-                    <th class="py-3.5 px-4 font-medium">Model</th>
-                    <th class="py-3.5 px-4 font-medium">Commit</th>
-                    <th class="py-3.5 px-4 font-medium">Primary Metric</th>
-                    <th class="py-3.5 px-6 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody id="exp-table-body" class="divide-y divide-white/[0.05] text-zinc-300"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Clean Side-by-Side Comparison -->
-          <div id="exp-diff-wrap" class="bg-surface-card border border-white/[0.06] rounded-2xl p-6 space-y-4">
-            <div class="flex items-center justify-between">
-              <h2 class="text-sm font-medium text-zinc-100">Comparison</h2>
-              <span id="exp-diff-subtitle" class="text-xs text-zinc-400"></span>
-            </div>
-            <div id="exp-diff-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs"></div>
-          </div>
-        </section>
-
-      </main>
+      <label class="f" style="min-width:210px">Task
+        <select id="tTask"></select></label>
     </div>
+
+    <div id="tModelIn" class="grid2">
+      <label class="drop" id="dropModel" for="fModel"><input type="file" id="fModel" accept=".pkl,.pickle,.joblib,.onnx" />
+        <b>Model</b><span class="muted small" id="dropModelTxt">.pkl, .joblib or .onnx</span></label>
+      <label class="drop" id="dropData" for="fData"><input type="file" id="fData" accept=".csv,.json,.jsonl" />
+        <b>Dataset</b><span class="muted small" id="dropDataTxt">.csv or .json with features and the true target</span></label>
+      <label class="f">Target column <select id="tTarget"><option value="">— upload a dataset first —</option></select></label>
+      <div class="note" style="align-self:end">Model files can run code when loaded. Only evaluate models you trust.</div>
+    </div>
+
+    <div id="tPredIn" hidden class="stack">
+      <div class="row">
+        <label class="drop" id="dropPred" for="fPred" style="flex:1;min-width:260px"><input type="file" id="fPred" accept=".csv,.json,.jsonl" />
+          <b>Predictions</b><span class="muted small" id="dropPredTxt">.csv or .json with true values and predictions</span></label>
+        <button class="btn" id="tSample" type="button">Try sample data</button>
+      </div>
+      <div id="tMap" class="grid3"></div>
+    </div>
+
+    <div id="tError" class="note err" hidden></div>
+    <div class="row"><button class="btn primary" id="tRun" type="button">Evaluate</button><span class="muted small" id="tHint"></span></div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL: NEW EVALUATION RUN (POSTS TO FASTAPI BACKEND)       -->
-  <!-- ========================================================= -->
-  <div id="run-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
-      <div class="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between">
-        <h3 class="text-sm font-medium text-zinc-100">New evaluation</h3>
-        <button onclick="closeRunModal()" class="text-zinc-400 hover:text-zinc-100 p-1 rounded-lg">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <form onsubmit="submitEvalJob(event)" class="p-6 space-y-4 text-xs">
-        <div>
-          <label class="block text-zinc-400 mb-1.5">Evaluation type</label>
-          <select id="run-type" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none">
-            <option value="llm" class="bg-surface-card">LLM Evaluation</option>
-            <option value="classification" class="bg-surface-card">ML Classification</option>
-            <option value="regression" class="bg-surface-card">ML Regression</option>
-            <option value="rag" class="bg-surface-card">RAG Pipeline</option>
-            <option value="safety" class="bg-surface-card">Safety &amp; Red-Team</option>
-          </select>
-        </div>
-        <div>
-          <div class="flex items-center justify-between mb-1.5">
-            <label class="block text-zinc-400">Models to evaluate</label>
-            <span id="run-model-count" class="text-zinc-500">0 selected</span>
-          </div>
-          <div id="run-model-options" class="max-h-40 overflow-y-auto space-y-1.5 bg-surface-input border border-white/[0.08] rounded-xl p-2.5">
-            <div class="text-zinc-500">Loading fetched models…</div>
-          </div>
-          <input id="run-model-manual" type="text" placeholder="Or enter a model ID manually" class="mt-2 w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25" />
-          <p class="text-[11px] text-zinc-500 mt-1">Select up to 3 fetched models. Each selected model creates its own evaluation run.</p>
-        </div>
-          <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-zinc-400 mb-1.5">Dataset</label>
-            <select id="run-dataset" required class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25">
-              <option value="">Loading datasets…</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-zinc-400 mb-1.5">Seed</label>
-            <input id="run-seed" type="number" value="42" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-zinc-200 focus:outline-none focus:border-white/25" />
+  <div id="tResults" class="results"></div>
+</section>
+
+<!-- ============================ LLM ============================ -->
+<section id="mode-llm" hidden>
+  <div class="lead"><h1>Evaluate LLMs through their APIs</h1>
+    <p class="muted">Connect one or more models, choose your prompts, pick what to measure. Add several models to compare them side by side.</p></div>
+
+  <div class="stack">
+    <div class="card step"><div class="num">1</div>
+      <div class="step-body">
+        <div class="step-head"><div><h2>Models</h2><p class="muted small">Keys are sent only to the provider you pick. Save a key to reuse it, encrypted, on this server.</p></div>
+          <button class="btn small" id="addModel" type="button">Add model to compare</button></div>
+        <div id="modelList" class="stack"></div>
+        <details style="margin-top:16px"><summary>Judge model</summary>
+          <div class="stack">
+            <p class="muted small">A judge model scores quality, hallucination, reasoning, RAG and safety. It is not used for performance tests.</p>
+            <label class="row small" style="gap:8px"><input type="checkbox" id="judgeSame" checked /> Use the first model as judge</label>
+            <div id="judgeBox" hidden></div>
+          </div></details>
+      </div></div>
+
+    <div class="card step"><div class="num">2</div>
+      <div class="step-body">
+        <div class="step-head"><div><h2>Prompts</h2><p class="muted small">Combine any of these. <b id="itemCount">0 prompts</b> ready.</p></div></div>
+        <div class="stack">
+          <label class="row" style="gap:10px"><input type="checkbox" id="useSamples" checked />
+            <span><b>Built-in sample prompts</b> <span class="muted small">for each test you select below</span></span></label>
+          <div class="grid2">
+            <label class="drop" id="dropItems" for="fItems"><input type="file" id="fItems" accept=".csv,.json,.jsonl" />
+              <b>Upload a file</b><span class="muted small" id="dropItemsTxt">CSV, JSON or JSONL. Columns: prompt, reference, context, category</span></label>
+            <label class="f">Write your own
+              <textarea id="customPrompts" placeholder="One prompt per line.&#10;Add an expected answer after |||&#10;What is 12 × 12? ||| 144"></textarea></label>
           </div>
         </div>
-        <div class="pt-3 flex items-center justify-end gap-2">
-          <button type="button" onclick="closeRunModal()" class="px-4 py-2 rounded-xl text-zinc-300 hover:bg-white/[0.06] transition-colors">Cancel</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors">Start run</button>
-        </div>
-      </form>
-    </div>
+      </div></div>
+
+    <div class="card step"><div class="num">3</div>
+      <div class="step-body">
+        <div class="step-head"><div><h2>What to measure</h2><p class="muted small">Performance needs no judge. The other tests use the judge model.</p></div></div>
+        <div class="tests" id="testGrid"></div>
+        <details style="margin-top:16px"><summary>Advanced settings</summary>
+          <div class="grid3">
+            <label class="f">Max output tokens<input type="number" id="maxTokens" value="512" min="16" max="4096" /></label>
+            <label class="f">Parallel requests<input type="number" id="concurrency" value="4" min="1" max="8" /></label>
+            <label class="f" style="grid-column:1/-1">System prompt (optional)<input type="text" id="sysPrompt" placeholder="You are a helpful assistant." /></label>
+          </div></details>
+      </div></div>
+
+    <div id="lError" class="note err" hidden></div>
+    <div class="runbar"><div><b id="runSummary">—</b><div class="muted small" id="runDetail"></div></div>
+      <button class="btn primary" id="lRun" type="button">Run evaluation</button></div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL: SETTINGS (SAME-ORIGIN BACKEND + PROVIDER SECRETS)  -->
-  <!-- ========================================================= -->
-  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
-      <div class="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between">
-        <div>
-          <h3 class="text-sm font-medium text-zinc-100">Settings</h3>
-          <p class="text-[11px] text-zinc-500 mt-1">Connected directly to this OpenEval backend.</p>
-        </div>
-        <button onclick="closeSettingsModal()" class="text-zinc-400 hover:text-zinc-100 p-1 rounded-lg">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-
-      <!-- AI Provider API Keys + Live Models -->
-      <div class="border-t border-white/[0.06] px-6 py-5 space-y-3.5 text-xs max-h-[50vh] overflow-y-auto">
-        <div>
-          <h4 class="text-sm font-medium text-zinc-100">AI Provider API Keys</h4>
-          <p class="text-[11px] text-zinc-500 mt-1 leading-relaxed">
-            Stored encrypted on your FastAPI backend (never in the browser). Used to pull each
-            provider's live model list below.
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-end gap-2">
-          <div class="min-w-[110px]">
-            <label class="block text-zinc-400 mb-1.5">Provider</label>
-            <select id="secret-provider" class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:border-white/20">
-              <option value="openai">OpenAI</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="nvidia">NVIDIA NIM</option>
-              <option value="groq">Groq</option>
-            </select>
-          </div>
-          <div class="flex-1 min-w-[160px]">
-            <label class="block text-zinc-400 mb-1.5">API Key</label>
-            <input id="secret-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." class="w-full bg-surface-input border border-white/[0.08] rounded-xl px-3.5 py-2 font-mono text-zinc-200 focus:outline-none focus:border-white/25" />
-          </div>
-          <button type="button" onclick="saveProviderKey()" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition-colors shrink-0">Save</button>
-        </div>
-
-        <div id="secret-list" class="space-y-2 pt-1"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Minimal Toast Stack -->
-  <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2 max-w-xs"></div>
-
-  <!-- ========================================================= -->
-  <!-- APPLICATION LOGIC & FASTAPI CLIENT LAYER                   -->
-  <!-- ========================================================= -->
-  <script>
-    /**
-     * OpenEval Frontend Engine
-     * Clean FastAPI client with graceful local fallback, manual metric evaluators,
-     * and minimal dark-mode Plotly.js visualizations.
-     */
-
-    const APP = {
-      view: 'overview',
-      // Render serves the frontend and API from one origin. Vercel serves only
-      // the static frontend, so route its API calls to the live ml-eval-1 API.
-      apiBase: window.location.hostname.endsWith('onrender.com')
-        ? window.location.origin
-        : (window.location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-2.onrender.com'),
-      connected: false,
-      selectedRuns: ['run_984a1', 'run_982c4'],
-      runs: [
-        {
-          id: 'run_984a1', model: 'llama-3.1-8b-lora-r16', commit: 'a4f91c2',
-          metricName: 'Correctness', metricValue: '84.6%', status: 'Finished',
-          params: { lr: '2e-4', lora_r: 16, batch_size: 16, precision: 'bf16' },
-          metrics: { perplexity: 6.42, rouge_l: 0.448, bertscore: 0.912, hallucination: '3.4%' }
-        },
-        {
-          id: 'run_982c4', model: 'llama-3.1-8b-base', commit: 'a4f91c2',
-          metricName: 'Correctness', metricValue: '78.2%', status: 'Finished',
-          params: { lr: '—', lora_r: 0, batch_size: 16, precision: 'fp16' },
-          metrics: { perplexity: 7.89, rouge_l: 0.391, bertscore: 0.879, hallucination: '8.9%' }
-        },
-        {
-          id: 'run_979b0', model: 'xgboost-v2.1', commit: '91c08e7',
-          metricName: 'ROC-AUC', metricValue: '0.948', status: 'Finished',
-          params: { max_depth: 6, n_estimators: 450, learning_rate: 0.04 },
-          metrics: { accuracy: '91.5%', precision: '89.2%', recall: '88.4%', f1: 0.888 }
-        },
-        {
-          id: 'run_976e2', model: 'hybrid-bm25-rerank', commit: '88b12f4',
-          metricName: 'Faithfulness', metricValue: '0.924', status: 'Finished',
-          params: { top_k: 5, chunk_size: 512, reranker: 'cohere-v3' },
-          metrics: { faithfulness: 0.924, context_precision: 0.891, context_recall: 0.908 }
-        }
-      ]
-    };
-
-    const VIEW_TITLES = {
-      overview: 'Overview',
-      classification: 'Classification',
-      regression: 'Regression',
-      llm: 'LLM Evaluation',
-      rag: 'RAG Pipeline',
-      benchmark: 'Benchmarking',
-      safety: 'Safety & Drift',
-      stats: 'Statistics',
-      experiments: 'Experiments'
-    };
-
-    const PLOT_CFG = {
-      responsive: true,
-      displaylogo: false,
-      modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d', 'toggleSpikelines']
-    };
-
-    function plotLayout(overrides = {}) {
-      return Object.assign({
-        paper_bgcolor: 'rgba(0,0,0,0)',
-        plot_bgcolor: 'rgba(0,0,0,0)',
-        font: { family: 'Inter, sans-serif', color: '#a1a1aa', size: 11 },
-        margin: { t: 16, r: 16, b: 40, l: 48 },
-        hoverlabel: {
-          bgcolor: '#242428',
-          bordercolor: 'rgba(255,255,255,0.12)',
-          font: { color: '#f4f4f5', family: 'Inter, sans-serif', size: 12 }
-        },
-        xaxis: {
-          gridcolor: 'rgba(255,255,255,0.05)',
-          zerolinecolor: 'rgba(255,255,255,0.12)',
-          linecolor: 'rgba(255,255,255,0.08)',
-          tickfont: { size: 11, color: '#71717a' }
-        },
-        yaxis: {
-          gridcolor: 'rgba(255,255,255,0.05)',
-          zerolinecolor: 'rgba(255,255,255,0.12)',
-          linecolor: 'rgba(255,255,255,0.08)',
-          tickfont: { size: 11, color: '#71717a' }
-        },
-        legend: {
-          bgcolor: 'rgba(0,0,0,0)',
-          font: { size: 11, color: '#a1a1aa' }
-        }
-      }, overrides);
-    }
-
-    // -----------------------------------------------------------------------
-    // FastAPI Backend Adapter (Live Fetch + Seamless Offline Fallback)
-    // -----------------------------------------------------------------------
-    async function apiFetch(path, options = {}) {
-      const controller = new AbortController();
-      // Render's free instance can need several seconds to wake from sleep.
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      try {
-        const res = await fetch(`${APP.apiBase.replace(/\/$/, '')}${path}`, {
-          ...options,
-          headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-          signal: controller.signal
-        });
-        clearTimeout(timeout);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.json();
-      } catch (err) {
-        clearTimeout(timeout);
-        return null;
-      }
-    }
-
-    // Like apiFetch, but surfaces the real error (HTTP status / FastAPI
-    // `detail` message) instead of swallowing it to null - needed anywhere
-    // the person should see *why* a call failed (saving a key, live model
-    // lookups, running a real evaluation).
-    async function apiFetchDetailed(path, options = {}) {
-      try {
-        const res = await fetch(`${APP.apiBase.replace(/\/$/, '')}${path}`, {
-          ...options,
-          headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
-        });
-        const body = await res.json().catch(() => null);
-        if (!res.ok) {
-          return { ok: false, error: (body && body.detail) || `HTTP ${res.status}` };
-        }
-        return { ok: true, data: body };
-      } catch (err) {
-        return { ok: false, error: 'Network error — is the FastAPI backend running and reachable?' };
-      }
-    }
-
-    // Adapts a raw Experiment row from the real backend (classification,
-    // classification_cv, or regression) into the flat shape the UI's run
-    // cards/tables already render.
-    function mapExperimentToRun(exp) {
-      const m = exp.metrics || {};
-      if (exp.task_type === 'classification') {
-        return {
-          id: exp.id,
-          model: exp.name || 'Classification run',
-          commit: 'classification',
-          metricName: 'Accuracy',
-          metricValue: m.accuracy != null ? (m.accuracy * 100).toFixed(1) + '%' : '—',
-          status: 'Finished',
-          params: {
-            n_samples: exp.dataset_info?.n_samples ?? '—',
-            labels: (exp.dataset_info?.labels || []).join(', ')
-          },
-          metrics: {
-            precision_macro: m.macro_avg?.precision?.toFixed(3) ?? '—',
-            recall_macro: m.macro_avg?.recall?.toFixed(3) ?? '—',
-            f1_macro: m.macro_avg?.f1?.toFixed(3) ?? '—',
-            roc_auc: m.roc_auc != null ? m.roc_auc.toFixed(3) : '—'
-          }
-        };
-      }
-      if (exp.task_type === 'classification_cv') {
-        return {
-          id: exp.id,
-          model: (exp.extra_metadata && exp.extra_metadata.model) || m.model || 'Cross-validation run',
-          commit: 'classification_cv',
-          metricName: (m.scoring || 'score').toUpperCase(),
-          metricValue: m.mean_score != null ? m.mean_score.toFixed(3) : '—',
-          status: 'Finished',
-          params: { cv_folds: m.cv_folds ?? '—', model: m.model ?? '—' },
-          metrics: {
-            mean_score: m.mean_score != null ? m.mean_score.toFixed(3) : '—',
-            std_score: m.std_score != null ? m.std_score.toFixed(3) : '—'
-          }
-        };
-      }
-      if (exp.task_type === 'regression') {
-        return {
-          id: exp.id,
-          model: exp.name || 'Regression run',
-          commit: 'regression',
-          metricName: 'R²',
-          metricValue: m.r2 != null ? m.r2.toFixed(3) : '—',
-          status: 'Finished',
-          params: { n_samples: m.n_samples ?? '—' },
-          metrics: {
-            mae: m.mae != null ? m.mae.toFixed(3) : '—',
-            mse: m.mse != null ? m.mse.toFixed(3) : '—',
-            rmse: m.rmse != null ? m.rmse.toFixed(3) : '—'
-          }
-        };
-      }
-      return {
-        id: exp.id,
-        model: exp.name || exp.task_type,
-        commit: exp.task_type,
-        metricName: m.accuracy != null ? 'Accuracy' : (m.r2 != null ? 'R²' : (exp.task_type || 'Run').toUpperCase()),
-        metricValue: m.accuracy != null ? (Number(m.accuracy) * 100).toFixed(1) + '%' : (m.r2 != null ? Number(m.r2).toFixed(3) : (m.score != null ? Number(m.score).toFixed(3) : '—')),
-        status: 'Finished',
-        params: exp.dataset_info || {},
-        metrics: m
-      };
-    }
-
-    // Re-fetches saved experiments from the unified /api/v1/experiments
-    // endpoint (falling back to the split classification + regression routes)
-    // and updates APP.runs + APP.selectedRuns without clobbering active charts.
-    async function fetchAndMergeExperiments() {
-      let raw = await apiFetch('/api/v1/experiments');
-      if (!Array.isArray(raw)) {
-        const [clsExps, regExps] = await Promise.all([
-          apiFetch('/api/v1/classification/experiments'),
-          apiFetch('/api/v1/regression/experiments')
-        ]);
-        raw = [...(clsExps || []), ...(regExps || [])];
-      }
-      const merged = raw
-        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-        .map(mapExperimentToRun);
-      if (merged.length > 0) {
-        APP.runs = merged;
-        const validIds = new Set(merged.map(r => r.id));
-        if (!APP.selectedRuns.some(id => validIds.has(id))) {
-          APP.selectedRuns = merged.slice(0, 2).map(r => r.id);
-        }
-      }
-      return merged;
-    }
-
-    async function syncBackend(notify = false) {
-      const icon = document.getElementById('refresh-icon');
-      if (icon) icon.classList.add('animate-spin');
-
-      const health = await apiFetch('/health');
-      const dot = document.getElementById('backend-dot');
-      const label = document.getElementById('backend-status-label');
-      if (health) {
-        APP.connected = true;
-        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
-        label.textContent = 'FastAPI connected';
-
-        // Hydrate runs from the real classification + regression experiment
-        // tables (the only two modules this backend actually implements).
-        await fetchAndMergeExperiments();
-
-        if (notify) showToast('Synced with FastAPI backend');
-      } else {
-        APP.connected = false;
-        dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
-        label.textContent = 'Backend unavailable';
-        if (notify) showToast('Backend unreachable — using local telemetry');
-      }
-
-      if (icon) setTimeout(() => icon.classList.remove('animate-spin'), 250);
-      renderCurrentView();
-    }
-
-    // -----------------------------------------------------------------------
-    // Settings: AI Provider API Keys + Live Models
-    // -----------------------------------------------------------------------
-    async function loadSecretsPanel() {
-      const list = document.getElementById('secret-list');
-      if (!APP.connected) {
-        list.innerHTML = `<div class="text-amber-400/90 bg-amber-400/10 border border-amber-400/20 rounded-xl px-3.5 py-2.5">The backend is unavailable. API keys are stored on the backend, never in the browser.</div>`;
-        return;
-      }
-      list.innerHTML = `<div class="text-zinc-500 py-1">Loading…</div>`;
-
-      const [providers, keys] = await Promise.all([
-        apiFetch('/api/v1/settings/providers'),
-        apiFetch('/api/v1/settings/api-keys')
-      ]);
-      APP.providers = providers || [
-        { id: 'openai', label: 'OpenAI', configured: false },
-        { id: 'anthropic', label: 'Anthropic', configured: false },
-        { id: 'nvidia', label: 'NVIDIA NIM', configured: false },
-        { id: 'groq', label: 'Groq', configured: false }
-      ];
-      APP.secretsByProvider = {};
-      (keys || []).forEach(k => { APP.secretsByProvider[k.provider] = k; });
-      renderSecretsPanel();
-    }
-
-    function renderSecretsPanel() {
-      const list = document.getElementById('secret-list');
-      list.innerHTML = (APP.providers || []).map(p => {
-        const secret = APP.secretsByProvider?.[p.id];
-        const liveResult = APP.liveModelsByProvider?.[p.id];
-        return `
-          <div class="bg-surface-input/60 border border-white/[0.06] rounded-xl p-3 space-y-1.5">
-            <div class="flex items-center justify-between flex-wrap gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-1.5 h-1.5 rounded-full ${secret ? 'bg-emerald-400' : 'bg-zinc-600'} shrink-0"></span>
-                <span class="font-medium text-zinc-200">${p.label}</span>
-                ${secret
-                  ? `<span class="font-mono text-zinc-500 truncate">${secret.masked_key}</span>`
-                  : `<span class="text-zinc-500">not configured</span>`}
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button type="button" onclick="fetchLiveModels('${p.id}')" ${secret ? '' : 'disabled'}
-                  class="px-2.5 py-1 rounded-lg text-zinc-300 hover:bg-white/[0.08] transition-colors ${secret ? '' : 'opacity-40 cursor-not-allowed'}">
-                  Live models
-                </button>
-                ${secret ? `<button type="button" onclick="deleteProviderKey('${p.id}')" class="px-2.5 py-1 rounded-lg text-red-400 hover:bg-red-500/10 transition-colors">Remove</button>` : ''}
-              </div>
-            </div>
-            <div id="live-models-${p.id}">${liveResult ? renderModelsList(liveResult) : ''}</div>
-          </div>`;
-      }).join('');
-    }
-
-    function renderModelsList(result) {
-      if (result.error) {
-        return `<div class="text-red-400 mt-1">${result.error}</div>`;
-      }
-      if (!result.models || result.models.length === 0) {
-        return `<div class="text-zinc-500 mt-1">No models returned.</div>`;
-      }
-      return `
-        <div class="mt-1.5 max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 font-mono text-[11px] text-zinc-400 border-t border-white/[0.05] pt-1.5">
-          ${result.models.map(m => `<div class="truncate" title="${m.id}">${m.label || m.id}</div>`).join('')}
-        </div>
-        <div class="text-zinc-600 mt-1">${result.count} live model${result.count === 1 ? '' : 's'} · fetched ${new Date(result.fetched_at).toLocaleTimeString()}</div>`;
-    }
-
-    async function saveProviderKey() {
-      const provider = document.getElementById('secret-provider').value;
-      const input = document.getElementById('secret-api-key');
-      const api_key = input.value.trim();
-      if (!api_key) { showToast('Enter an API key first'); return; }
-
-      const res = await apiFetchDetailed('/api/v1/settings/api-keys', {
-        method: 'POST',
-        body: JSON.stringify({ provider, api_key })
-      });
-      if (res.ok) {
-        input.value = '';
-        showToast(`${provider} key saved`);
-      } else {
-        showToast(`Could not save key: ${res.error}`);
-      }
-      loadSecretsPanel();
-    }
-
-    async function deleteProviderKey(provider) {
-      const res = await apiFetchDetailed(`/api/v1/settings/api-keys/${provider}`, { method: 'DELETE' });
-      if (APP.liveModelsByProvider) delete APP.liveModelsByProvider[provider];
-      showToast(res.ok ? `${provider} key removed` : `Could not remove key: ${res.error}`);
-      loadSecretsPanel();
-    }
-
-    async function fetchLiveModels(provider) {
-      const target = document.getElementById(`live-models-${provider}`);
-      if (target) target.innerHTML = '<div class="text-zinc-500 mt-1.5">Fetching live models…</div>';
-      const res = await apiFetchDetailed(`/api/v1/settings/models/${provider}`);
-      APP.liveModelsByProvider = APP.liveModelsByProvider || {};
-      APP.liveModelsByProvider[provider] = res.ok ? res.data : { error: res.error };
-      renderSecretsPanel();
-    }
-
-    // -----------------------------------------------------------------------
-    // Deterministic Math Helpers
-    // -----------------------------------------------------------------------
-    function mulberry32(seed) {
-      let a = seed;
-      return function() {
-        a |= 0; a = a + 0x6D2B79F5 | 0;
-        let t = Math.imul(a ^ a >>> 15, 1 | a);
-        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-        return ((t ^ t >>> 14) >>> 0) / 4294967296;
-      };
-    }
-
-    function randNormal(rng, mean = 0, std = 1) {
-      const u1 = Math.max(rng(), 1e-7);
-      const u2 = rng();
-      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2) * std + mean;
-    }
-
-    // -----------------------------------------------------------------------
-    // Navigation & Modals
-    // -----------------------------------------------------------------------
-    function switchView(viewId) {
-      APP.view = viewId;
-      document.querySelectorAll('.eval-view').forEach(el => el.classList.add('hidden'));
-      const active = document.getElementById(`view-${viewId}`);
-      if (active) active.classList.remove('hidden');
-
-      document.getElementById('topbar-title').textContent = VIEW_TITLES[viewId] || viewId;
-
-      document.querySelectorAll('.nav-item').forEach(btn => {
-        const isCurrent = btn.getAttribute('data-nav') === viewId;
-        btn.className = isCurrent
-          ? 'nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium bg-white/[0.08] text-zinc-100 transition-colors text-left'
-          : 'nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] transition-colors text-left';
-      });
-
-      toggleSidebar(false);
-      requestAnimationFrame(renderCurrentView);
-    }
-
-    function renderCurrentView() {
-      try {
-        if (APP.view === 'overview') renderOverview();
-        if (APP.view === 'classification') renderClassification();
-        if (APP.view === 'regression') renderRegression();
-        if (APP.view === 'llm') renderLLM();
-        if (APP.view === 'rag') renderRAG();
-        if (APP.view === 'benchmark') renderBenchmark();
-        if (APP.view === 'safety') renderSafety();
-        if (APP.view === 'stats') runBootstrap();
-        if (APP.view === 'experiments') { renderExperiments(); renderRunDiff(); }
-      } catch (e) {
-        console.error('Render error:', e);
-      }
-    }
-
-    function toggleSidebar(open) {
-      const sb = document.getElementById('sidebar');
-      const bd = document.getElementById('mobile-backdrop');
-      if (open) {
-        sb.classList.remove('-translate-x-full');
-        bd.classList.remove('hidden');
-      } else {
-        sb.classList.add('-translate-x-full');
-        bd.classList.add('hidden');
-      }
-    }
-
-    function escapeHtml(value) {
-      return String(value).replace(/[&<>'"]/g, char => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-      }[char]));
-    }
-
-    function updateEvalModelCount() {
-      const selected = [...document.querySelectorAll('input[name="run-model"]:checked')];
-      document.getElementById('run-model-count').textContent = `${selected.length} selected`;
-      document.querySelectorAll('input[name="run-model"]').forEach(input => {
-        input.disabled = !input.checked && selected.length >= 3;
-      });
-    }
-
-    function renderEvaluationModels() {
-      const target = document.getElementById('run-model-options');
-      const models = APP.evaluationModels || [];
-      if (!models.length) {
-        target.innerHTML = '<div class="text-zinc-500">No fetched models available. Enter a model ID below.</div>';
-        updateEvalModelCount();
-        return;
-      }
-      target.innerHTML = models.map(model => `
-        <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.05] cursor-pointer">
-          <input type="checkbox" name="run-model" value="${escapeHtml(model.id)}" onchange="updateEvalModelCount()" class="accent-zinc-200" />
-          <span class="truncate text-zinc-200" title="${escapeHtml(model.id)}">${escapeHtml(model.label || model.id)}</span>
-          <span class="ml-auto text-[10px] text-zinc-600">${escapeHtml(model.provider || '')}</span>
-        </label>`).join('');
-      updateEvalModelCount();
-    }
-
-    async function loadEvaluationModels() {
-      const target = document.getElementById('run-model-options');
-      target.innerHTML = '<div class="text-zinc-500">Loading fetched models…</div>';
-      const providers = APP.providers || await apiFetch('/api/v1/settings/providers') || [];
-      const configured = providers.filter(provider => provider.configured);
-      const responses = await Promise.all(configured.map(async provider => {
-        const result = await apiFetch(`/api/v1/settings/models/${provider.id}`);
-        return result && Array.isArray(result.models)
-          ? result.models.map(model => ({ ...model, provider: provider.id, providerLabel: provider.label || provider.id }))
-          : [];
-      }));
-      const seen = new Set();
-      APP.evaluationModels = responses.flat().filter(model => {
-        if (!model.id || seen.has(model.id)) return false;
-        seen.add(model.id);
-        return true;
-      });
-      renderEvaluationModels();
-    }
-
-    async function loadEvaluationDatasets() {
-      const select = document.getElementById('run-dataset');
-      const datasets = await apiFetch('/api/v1/datasets');
-      const fallbackDatasets = [
-        { id: 'sentiment_tiny', label: 'Sentiment · Tiny', count: 6 },
-        { id: 'topic_tiny', label: 'Topic · Tiny', count: 6 },
-        { id: 'arithmetic_regression', label: 'Arithmetic · Regression', count: 6 },
-        { id: 'qa_tiny', label: 'Knowledge QA · Tiny', count: 6 },
-        { id: 'reasoning_tiny', label: 'Reasoning · Tiny', count: 5 }
-      ];
-      const available = Array.isArray(datasets) && datasets.length ? datasets : fallbackDatasets;
-      select.innerHTML = available.map(dataset =>
-        `<option value="${escapeHtml(dataset.id)}">${escapeHtml(dataset.label)} · ${dataset.count} samples</option>`
-      ).join('');
-    }
-
-    function openRunModal() {
-      const m = document.getElementById('run-modal');
-      m.classList.remove('hidden');
-      m.classList.add('flex');
-      renderEvaluationModels();
-      loadEvaluationModels();
-      loadEvaluationDatasets();
-    }
-    function closeRunModal() {
-      const m = document.getElementById('run-modal');
-      m.classList.add('hidden');
-      m.classList.remove('flex');
-    }
-
-    function openSettingsModal() {
-      const m = document.getElementById('settings-modal');
-      m.classList.remove('hidden');
-      m.classList.add('flex');
-      loadSecretsPanel();
-    }
-    function closeSettingsModal() {
-      const m = document.getElementById('settings-modal');
-      m.classList.add('hidden');
-      m.classList.remove('flex');
-    }
-
-    async function submitEvalJob(e) {
-      e.preventDefault();
-      const selectedModels = [...document.querySelectorAll('input[name="run-model"]:checked')]
-        .map(input => input.value);
-      const manualModel = document.getElementById('run-model-manual').value.trim();
-      const modelIds = selectedModels.length ? selectedModels : (manualModel ? [manualModel] : []);
-      if (!modelIds.length) {
-        showToast('Select at least one fetched model before starting a live evaluation');
-        return;
-      }
-      const modelSelections = modelIds.map(modelId => {
-        const model = (APP.evaluationModels || []).find(item => item.id === modelId);
-        return model ? { provider: model.provider, model_id: model.id } : null;
-      }).filter(Boolean);
-      if (!modelSelections.length) {
-        showToast('Use a fetched model so its provider key can be used for live evaluation');
-        return;
-      }
-      const payload = {
-        eval_type: document.getElementById('run-type').value,
-        model_selections: modelSelections,
-        dataset: document.getElementById('run-dataset').value.trim(),
-        seed: parseInt(document.getElementById('run-seed').value, 10) || 42
-      };
-
-      closeRunModal();
-      const res = await apiFetchDetailed('/api/v1/jobs', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok && res.data) {
-        await fetchAndMergeExperiments();
-        const failed = res.data.failed || 0;
-        showToast(`Live evaluated ${res.data.successful || 0}/${res.data.count || 0} model${(res.data.count || 0) === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''}`);
-      } else {
-        modelIds.slice().reverse().forEach(modelId => {
-          const newId = 'run_' + Math.random().toString(16).slice(2, 7);
-          APP.runs.unshift({
-            id: newId,
-            model: modelId,
-            commit: 'local',
-            metricName: payload.eval_type.toUpperCase(),
-            metricValue: 'Local',
-            status: 'Finished',
-            params: { dataset: payload.dataset, seed: payload.seed, type: payload.eval_type },
-            metrics: { score: '0.861' }
-          });
-        });
-        showToast(`Backend unavailable — logged ${modelIds.length} local run${modelIds.length === 1 ? '' : 's'}`);
-      }
-      switchView('experiments');
-    }
-
-    function showToast(msg) {
-      const box = document.getElementById('toast-container');
-      const el = document.createElement('div');
-      el.className = 'bg-surface-hover border border-white/[0.1] text-zinc-100 rounded-xl px-4 py-2.5 text-xs shadow-xl';
-      el.textContent = msg;
-      box.appendChild(el);
-      setTimeout(() => { if (el.parentElement) el.remove(); }, 3200);
-    }
-
-    function exportReport() {
-      const data = { generated_at: new Date().toISOString(), api_base: APP.apiBase, runs: APP.runs };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'openeval_report.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Exported evaluation report');
-    }
-
-    // -----------------------------------------------------------------------
-    // 1. OVERVIEW
-    // -----------------------------------------------------------------------
-    function renderOverview() {
-      const steps = ['v1.8', 'v1.9', 'v2.0', 'v2.1', 'v2.2', 'v2.3', 'v2.4'];
-      Plotly.newPlot('chart-overview', [
-        { x: steps, y: [0.891, 0.904, 0.912, 0.926, 0.931, 0.939, 0.948], name: 'Classification AUC', type: 'scatter', mode: 'lines+markers', line: { color: '#38bdf8', width: 2, shape: 'spline' }, marker: { size: 5 } },
-        { x: steps, y: [0.742, 0.761, 0.782, 0.799, 0.815, 0.829, 0.846], name: 'LLM Correctness', type: 'scatter', mode: 'lines+markers', line: { color: '#34d399', width: 2, shape: 'spline' }, marker: { size: 5 } },
-        { x: steps, y: [0.834, 0.855, 0.869, 0.884, 0.896, 0.908, 0.924], name: 'RAG Faithfulness', type: 'scatter', mode: 'lines+markers', line: { color: '#fbbf24', width: 2, shape: 'spline' }, marker: { size: 5 } }
-      ], plotLayout({
-        yaxis: { range: [0.7, 0.98], gridcolor: 'rgba(255,255,255,0.05)', linecolor: 'rgba(255,255,255,0.08)' },
-        legend: { orientation: 'h', y: 1.12, x: 0 }
-      }), PLOT_CFG);
-
-      document.getElementById('overview-runs-list').innerHTML = APP.runs.slice(0, 4).map(r => `
-        <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors text-xs">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-1.5 h-1.5 rounded-full ${r.status === 'Running' ? 'bg-sky-400' : 'bg-emerald-400'} shrink-0"></span>
-            <span class="font-medium text-zinc-100 truncate">${r.model}</span>
-            <span class="font-mono text-zinc-500 hidden sm:inline">${r.id}</span>
-          </div>
-          <div class="flex items-center gap-4 shrink-0 tabular-nums">
-            <span class="text-zinc-400">${r.metricName} <span class="text-zinc-100 font-medium ml-1">${r.metricValue}</span></span>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    // -----------------------------------------------------------------------
-    // 2. CLASSIFICATION (Manual ROC & Confusion Matrix)
-    // -----------------------------------------------------------------------
-    const CLS_DATA = (() => {
-      function make(seed, sep) {
-        const rng = mulberry32(seed);
-        const yTrue = [], yProb = [];
-        for (let i = 0; i < 400; i++) {
-          const y = i < 160 ? 1 : 0;
-          yTrue.push(y);
-          const logit = randNormal(rng, y ? sep : -sep, 1.05);
-          yProb.push(1 / (1 + Math.exp(-logit)));
-        }
-        return { yTrue, yProb };
-      }
-      return {
-        xgb: {
-          name: 'XGBoost v2.1', color: '#38bdf8', ...make(101, 1.85),
-          cv: [
-            { f: 'Fold 1', acc: 91.8, prec: 89.6, rec: 88.8, f1: 0.892, auc: 0.951 },
-            { f: 'Fold 2', acc: 91.2, prec: 88.9, rec: 88.1, f1: 0.885, auc: 0.945 },
-            { f: 'Fold 3', acc: 92.0, prec: 90.1, rec: 89.4, f1: 0.897, auc: 0.953 },
-            { f: 'Fold 4', acc: 90.8, prec: 88.4, rec: 87.5, f1: 0.879, auc: 0.941 },
-            { f: 'Fold 5', acc: 91.7, prec: 89.2, rec: 88.2, f1: 0.887, auc: 0.949 }
-          ]
-        },
-        lgbm: {
-          name: 'LightGBM v1.4', color: '#34d399', ...make(202, 1.62),
-          cv: [
-            { f: 'Fold 1', acc: 90.1, prec: 87.8, rec: 86.9, f1: 0.873, auc: 0.936 },
-            { f: 'Fold 2', acc: 89.6, prec: 87.1, rec: 86.2, f1: 0.866, auc: 0.931 },
-            { f: 'Fold 3', acc: 90.4, prec: 88.2, rec: 87.4, f1: 0.878, auc: 0.939 },
-            { f: 'Fold 4', acc: 89.2, prec: 86.5, rec: 85.8, f1: 0.861, auc: 0.928 },
-            { f: 'Fold 5', acc: 89.9, prec: 87.4, rec: 86.6, f1: 0.870, auc: 0.934 }
-          ]
-        },
-        rf: {
-          name: 'RandomForest', color: '#fbbf24', ...make(303, 1.30),
-          cv: [
-            { f: 'Fold 1', acc: 86.8, prec: 84.2, rec: 82.5, f1: 0.833, auc: 0.899 },
-            { f: 'Fold 2', acc: 86.1, prec: 83.5, rec: 81.9, f1: 0.827, auc: 0.894 },
-            { f: 'Fold 3', acc: 87.2, prec: 84.9, rec: 83.1, f1: 0.840, auc: 0.902 },
-            { f: 'Fold 4', acc: 85.9, prec: 83.1, rec: 81.4, f1: 0.822, auc: 0.891 },
-            { f: 'Fold 5', acc: 86.5, prec: 83.9, rec: 82.2, f1: 0.830, auc: 0.895 }
-          ]
-        }
-      };
-    })();
-
-    function computeROC(yTrue, yProb) {
-      const pairs = yTrue.map((y, i) => ({ y, p: yProb[i] })).sort((a, b) => b.p - a.p);
-      const P = yTrue.filter(y => y === 1).length;
-      const N = yTrue.length - P;
-      const fpr = [0], tpr = [0];
-      let tp = 0, fp = 0;
-      for (const item of pairs) {
-        if (item.y === 1) tp++; else fp++;
-        fpr.push(fp / N);
-        tpr.push(tp / P);
-      }
-      let auc = 0;
-      for (let i = 1; i < fpr.length; i++) auc += (fpr[i] - fpr[i - 1]) * (tpr[i] + tpr[i - 1]) / 2;
-      return { fpr, tpr, auc };
-    }
-
-    function renderClassification() {
-      const key = document.getElementById('cls-model').value;
-      const tau = parseFloat(document.getElementById('cls-tau').value);
-      document.getElementById('cls-tau-val').textContent = tau.toFixed(2);
-
-      const d = CLS_DATA[key];
-      let tp = 0, fp = 0, tn = 0, fn = 0;
-      for (let i = 0; i < d.yTrue.length; i++) {
-        const pred = d.yProb[i] >= tau ? 1 : 0;
-        const y = d.yTrue[i];
-        if (pred && y) tp++; else if (pred && !y) fp++; else if (!pred && !y) tn++; else fn++;
-      }
-
-      const acc = (tp + tn) / d.yTrue.length;
-      const prec = tp + fp ? tp / (tp + fp) : 0;
-      const rec = tp + fn ? tp / (tp + fn) : 0;
-      const f1 = prec + rec ? (2 * prec * rec) / (prec + rec) : 0;
-      const fprCur = fp + tn ? fp / (fp + tn) : 0;
-      const roc = computeROC(d.yTrue, d.yProb);
-
-      document.getElementById('cls-acc').textContent = (acc * 100).toFixed(1) + '%';
-      document.getElementById('cls-prec').textContent = (prec * 100).toFixed(1) + '%';
-      document.getElementById('cls-rec').textContent = (rec * 100).toFixed(1) + '%';
-      document.getElementById('cls-f1').textContent = f1.toFixed(3);
-      document.getElementById('cls-auc').textContent = roc.auc.toFixed(3);
-      document.getElementById('cls-cm-summary').textContent = `TP ${tp} · FP ${fp} · FN ${fn} · TN ${tn}`;
-
-      const rocTraces = Object.entries(CLS_DATA).map(([k, obj]) => {
-        const r = computeROC(obj.yTrue, obj.yProb);
-        return {
-          x: r.fpr, y: r.tpr, type: 'scatter', mode: 'lines',
-          name: `${obj.name} (${r.auc.toFixed(3)})`,
-          line: { color: obj.color, width: k === key ? 2.4 : 1.2, dash: k === key ? 'solid' : 'dot' }
-        };
-      });
-      rocTraces.push({ x: [0, 1], y: [0, 1], type: 'scatter', mode: 'lines', showlegend: false, line: { color: 'rgba(255,255,255,0.16)', width: 1, dash: 'dash' } });
-      rocTraces.push({ x: [fprCur], y: [rec], type: 'scatter', mode: 'markers', name: `Threshold ${tau.toFixed(2)}`, marker: { color: '#f4f4f5', size: 9, line: { color: '#141416', width: 2 } } });
-
-      Plotly.newPlot('chart-cls-roc', rocTraces, plotLayout({
-        xaxis: { title: 'False Positive Rate', range: [-0.02, 1.02], gridcolor: 'rgba(255,255,255,0.05)' },
-        yaxis: { title: 'True Positive Rate', range: [-0.02, 1.02], gridcolor: 'rgba(255,255,255,0.05)' },
-        legend: { x: 0.45, y: 0.08 }
-      }), PLOT_CFG);
-
-      Plotly.newPlot('chart-cls-cm', [{
-        z: [[fn, tp], [tn, fp]],
-        x: ['Pred 0', 'Pred 1'],
-        y: ['Actual 1', 'Actual 0'],
-        type: 'heatmap',
-        colorscale: [[0, '#18181b'], [0.5, '#1e3a5f'], [1, '#38bdf8']],
-        showscale: false,
-        text: [[`FN: ${fn}`, `TP: ${tp}`], [`TN: ${tn}`, `FP: ${fp}`]],
-        texttemplate: '%{text}',
-        textfont: { family: 'Inter, sans-serif', size: 13, color: '#f4f4f5' },
-        hovertemplate: '%{y}, %{x}: %{z}<extra></extra>'
-      }], plotLayout({ margin: { t: 16, r: 16, b: 40, l: 72 } }), PLOT_CFG);
-
-      document.getElementById('cls-cv-body').innerHTML = d.cv.map(r => `
-        <tr class="hover:bg-white/[0.02]">
-          <td class="py-3 px-6 text-zinc-200">${r.f}</td>
-          <td class="py-3 px-4">${r.acc.toFixed(1)}%</td>
-          <td class="py-3 px-4">${r.prec.toFixed(1)}%</td>
-          <td class="py-3 px-4">${r.rec.toFixed(1)}%</td>
-          <td class="py-3 px-4">${r.f1.toFixed(3)}</td>
-          <td class="py-3 px-6 text-right text-emerald-400">${r.auc.toFixed(3)}</td>
-        </tr>
-      `).join('');
-    }
-
-    function parseNumArray(str) {
-      return str.split(',').map(s => s.trim()).filter(s => s.length > 0).map(Number);
-    }
-
-    function loadSampleClassificationData() {
-      document.getElementById('cls-live-ytrue').value = '0,1,1,0,1,0,0,1,1,0,1,1,0,0,1,0,1,1,0,1';
-      document.getElementById('cls-live-ypred').value = '0,1,0,0,1,0,1,1,1,0,1,0,0,0,1,0,1,0,0,1';
-      document.getElementById('cls-live-yprob').value = '0.12,0.81,0.44,0.21,0.92,0.18,0.58,0.77,0.88,0.09,0.95,0.41,0.15,0.22,0.90,0.08,0.79,0.49,0.11,0.86';
-    }
-
-    async function runLiveClassificationEval() {
-      const statusEl = document.getElementById('cls-live-status');
-      const yTrueRaw = document.getElementById('cls-live-ytrue').value;
-      const yPredRaw = document.getElementById('cls-live-ypred').value;
-      const yProbRaw = document.getElementById('cls-live-yprob').value.trim();
-
-      if (!yTrueRaw.trim() || !yPredRaw.trim()) {
-        statusEl.innerHTML = '<span class="text-amber-400">Enter y_true and y_pred first (or click "Load sample data").</span>';
-        return;
-      }
-      if (!APP.connected) {
-        statusEl.innerHTML = '<span class="text-amber-400">Connect to your FastAPI backend (Settings, bottom-left) first.</span>';
-        return;
-      }
-
-      const payload = {
-        y_true: parseNumArray(yTrueRaw),
-        y_pred: parseNumArray(yPredRaw),
-        experiment_name: 'frontend_live_eval'
-      };
-      if (yProbRaw) payload.y_prob = parseNumArray(yProbRaw);
-
-      statusEl.innerHTML = '<span class="text-zinc-400">Evaluating…</span>';
-      const res = await apiFetchDetailed('/api/v1/classification/evaluate', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) {
-        statusEl.innerHTML = `<span class="text-red-400">${res.error}</span>`;
-        return;
-      }
-
-      const r = res.data;
-      document.getElementById('cls-acc').textContent = (r.accuracy * 100).toFixed(1) + '%';
-      document.getElementById('cls-prec').textContent = (r.macro_avg.precision * 100).toFixed(1) + '%';
-      document.getElementById('cls-rec').textContent = (r.macro_avg.recall * 100).toFixed(1) + '%';
-      document.getElementById('cls-f1').textContent = r.macro_avg.f1.toFixed(3);
-      document.getElementById('cls-auc').textContent = r.roc_auc != null ? r.roc_auc.toFixed(3) : '—';
-      document.getElementById('cls-cm-summary').textContent = `n = ${payload.y_true.length} (live)`;
-
-      const labels = r.labels.map(String);
-      Plotly.newPlot('chart-cls-cm', [{
-        z: r.confusion_matrix,
-        x: labels.map(l => 'Pred ' + l),
-        y: labels.map(l => 'Actual ' + l),
-        type: 'heatmap',
-        colorscale: [[0, '#18181b'], [0.5, '#1e3a5f'], [1, '#38bdf8']],
-        showscale: false,
-        texttemplate: '%{z}',
-        textfont: { family: 'Inter, sans-serif', size: 13, color: '#f4f4f5' },
-        hovertemplate: '%{y}, %{x}: %{z}<extra></extra>'
-      }], plotLayout({ margin: { t: 16, r: 16, b: 40, l: 72 } }), PLOT_CFG);
-
-      if (payload.y_prob) {
-        const posLabel = Math.max(...r.labels);
-        const yTrueBin = payload.y_true.map(y => (y === posLabel ? 1 : 0));
-        const roc = computeROC(yTrueBin, payload.y_prob);
-        Plotly.newPlot('chart-cls-roc', [
-          { x: roc.fpr, y: roc.tpr, type: 'scatter', mode: 'lines', name: `Live result (${roc.auc.toFixed(3)})`, line: { color: '#f4f4f5', width: 2.4 } },
-          { x: [0, 1], y: [0, 1], type: 'scatter', mode: 'lines', showlegend: false, line: { color: 'rgba(255,255,255,0.16)', width: 1, dash: 'dash' } }
-        ], plotLayout({
-          xaxis: { title: 'False Positive Rate', range: [-0.02, 1.02] },
-          yaxis: { title: 'True Positive Rate', range: [-0.02, 1.02] },
-          legend: { x: 0.45, y: 0.08 }
-        }), PLOT_CFG);
-      }
-
-      statusEl.innerHTML = `<span class="text-emerald-400">Saved as experiment ${r.experiment_id.slice(0, 8)}… — Recent Runs &amp; Experiments updated in the background. (Changing the model selector above reloads the demo data here.)</span>`;
-      fetchAndMergeExperiments();
-    }
-
-    async function runLiveCrossValidation() {
-      const statusEl = document.getElementById('cls-cv-status');
-      if (!APP.connected) {
-        statusEl.innerHTML = '<span class="text-amber-400">Connect to your FastAPI backend (Settings, bottom-left) first.</span>';
-        return;
-      }
-
-      const model = document.getElementById('cv-model').value;
-      const scoring = document.getElementById('cv-scoring').value;
-      const cv = Math.max(2, Math.min(10, parseInt(document.getElementById('cv-folds').value, 10) || 5));
-
-      // Generate a deterministic binary classification dataset to evaluate via FastAPI
-      const rng = mulberry32(42 + cv);
-      const X = [], y = [];
-      for (let i = 0; i < 80; i++) {
-        const label = i < 40 ? 1 : 0;
-        const shift = label ? 1.2 : -1.2;
-        X.push([
-          Number((shift + randNormal(rng, 0, 1.0)).toFixed(4)),
-          Number((shift * 0.7 + randNormal(rng, 0, 1.1)).toFixed(4)),
-          Number((randNormal(rng, 0, 1.0)).toFixed(4))
-        ]);
-        y.push(label);
-      }
-
-      statusEl.innerHTML = '<span class="text-zinc-400">Running K-Fold cross-validation on FastAPI…</span>';
-      const res = await apiFetchDetailed('/api/v1/classification/cross-validate', {
-        method: 'POST',
-        body: JSON.stringify({
-          X, y, model, cv, scoring,
-          experiment_name: `${model}_${cv}fold_${scoring}`
-        })
-      });
-
-      if (!res.ok) {
-        statusEl.innerHTML = `<span class="text-red-400">${res.error}</span>`;
-        return;
-      }
-
-      const r = res.data;
-      const metricLabel = r.scoring.toUpperCase();
-      document.getElementById('cls-cv-body').innerHTML = r.fold_scores.map((score, idx) => `
-        <tr class="hover:bg-white/[0.02]">
-          <td class="py-3 px-6 text-zinc-200">Fold ${idx + 1}</td>
-          <td class="py-3 px-4">${r.scoring === 'accuracy' ? (score * 100).toFixed(1) + '%' : '—'}</td>
-          <td class="py-3 px-4">${r.scoring === 'precision' ? (score * 100).toFixed(1) + '%' : '—'}</td>
-          <td class="py-3 px-4">${r.scoring === 'recall' ? (score * 100).toFixed(1) + '%' : '—'}</td>
-          <td class="py-3 px-4">${r.scoring === 'f1' ? score.toFixed(3) : '—'}</td>
-          <td class="py-3 px-6 text-right text-emerald-400">${metricLabel}: ${score.toFixed(3)}</td>
-        </tr>
-      `).join('') + `
-        <tr class="bg-white/[0.03] font-medium">
-          <td class="py-3 px-6 text-zinc-100">Mean ± Std</td>
-          <td class="py-3 px-4 text-zinc-400" colspan="4">${r.model} (${r.cv_folds}-fold ${r.scoring})</td>
-          <td class="py-3 px-6 text-right text-emerald-400">${r.mean_score.toFixed(3)} ± ${r.std_score.toFixed(3)}</td>
-        </tr>`;
-
-      statusEl.innerHTML = `<span class="text-emerald-400">Saved CV experiment ${r.experiment_id.slice(0, 8)}… — mean ${r.scoring}: ${r.mean_score.toFixed(3)} (±${r.std_score.toFixed(3)})</span>`;
-      fetchAndMergeExperiments();
-    }
-
-    // -----------------------------------------------------------------------
-    // 3. REGRESSION
-    // -----------------------------------------------------------------------
-    const REG_DATA = (() => {
-      function gen(seed, noise) {
-        const rng = mulberry32(seed);
-        const yTrue = [], yPred = [], resid = [];
-        for (let i = 0; i < 160; i++) {
-          const y = 50 + rng() * 200;
-          const e = randNormal(rng, 0, noise);
-          yTrue.push(y); yPred.push(y - e); resid.push(e);
-        }
-        return { yTrue, yPred, resid };
-      }
-      return {
-        catboost: { color: '#38bdf8', ...gen(41, 11.8) },
-        gbr: { color: '#34d399', ...gen(52, 14.9) },
-        ridge: { color: '#fbbf24', ...gen(63, 22.4) }
-      };
-    })();
-
-    function renderRegression() {
-      const d = REG_DATA[document.getElementById('reg-model').value];
-      const n = d.yTrue.length;
-      const mae = d.resid.reduce((s, e) => s + Math.abs(e), 0) / n;
-      const mse = d.resid.reduce((s, e) => s + e * e, 0) / n;
-      const rmse = Math.sqrt(mse);
-      const meanY = d.yTrue.reduce((s, v) => s + v, 0) / n;
-      const r2 = 1 - (d.resid.reduce((s, e) => s + e * e, 0) / d.yTrue.reduce((s, v) => s + (v - meanY) ** 2, 0));
-
-      document.getElementById('reg-mae').textContent = mae.toFixed(2);
-      document.getElementById('reg-mse').textContent = mse.toFixed(1);
-      document.getElementById('reg-rmse').textContent = rmse.toFixed(2);
-      document.getElementById('reg-r2').textContent = r2.toFixed(4);
-
-      Plotly.newPlot('chart-reg-pred', [
-        { x: d.yTrue, y: d.yPred, mode: 'markers', type: 'scatter', marker: { color: d.color, size: 5.5, opacity: 0.78 }, showlegend: false },
-        { x: [45, 255], y: [45, 255], mode: 'lines', type: 'scatter', line: { color: 'rgba(255,255,255,0.22)', dash: 'dash', width: 1.2 }, showlegend: false }
-      ], plotLayout({ xaxis: { title: 'Actual' }, yaxis: { title: 'Predicted' } }), PLOT_CFG);
-
-      Plotly.newPlot('chart-reg-resid', [
-        { x: d.yPred, y: d.resid, mode: 'markers', type: 'scatter', marker: { color: '#34d399', size: 5.5, opacity: 0.78 }, showlegend: false },
-        { x: [45, 255], y: [0, 0], mode: 'lines', type: 'scatter', line: { color: '#f87171', dash: 'dot', width: 1.4 }, showlegend: false }
-      ], plotLayout({ xaxis: { title: 'Predicted' }, yaxis: { title: 'Residual' } }), PLOT_CFG);
-    }
-
-    function loadSampleRegressionData() {
-      const rng = mulberry32(7);
-      const yTrue = [], yPred = [];
-      for (let i = 0; i < 24; i++) {
-        const y = Math.round((50 + rng() * 200) * 10) / 10;
-        const e = randNormal(rng, 0, 14);
-        yTrue.push(y);
-        yPred.push(Math.round((y - e) * 10) / 10);
-      }
-      document.getElementById('reg-live-ytrue').value = yTrue.join(',');
-      document.getElementById('reg-live-ypred').value = yPred.join(',');
-    }
-
-    async function runLiveRegressionEval() {
-      const statusEl = document.getElementById('reg-live-status');
-      const yTrueRaw = document.getElementById('reg-live-ytrue').value;
-      const yPredRaw = document.getElementById('reg-live-ypred').value;
-
-      if (!yTrueRaw.trim() || !yPredRaw.trim()) {
-        statusEl.innerHTML = '<span class="text-amber-400">Enter y_true and y_pred first (or click "Load sample data").</span>';
-        return;
-      }
-      if (!APP.connected) {
-        statusEl.innerHTML = '<span class="text-amber-400">Connect to your FastAPI backend (Settings, bottom-left) first.</span>';
-        return;
-      }
-
-      const payload = {
-        y_true: parseNumArray(yTrueRaw),
-        y_pred: parseNumArray(yPredRaw),
-        experiment_name: 'frontend_live_eval'
-      };
-
-      statusEl.innerHTML = '<span class="text-zinc-400">Evaluating…</span>';
-      const res = await apiFetchDetailed('/api/v1/regression/evaluate', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) {
-        statusEl.innerHTML = `<span class="text-red-400">${res.error}</span>`;
-        return;
-      }
-
-      const r = res.data;
-      document.getElementById('reg-mae').textContent = r.mae.toFixed(2);
-      document.getElementById('reg-mse').textContent = r.mse.toFixed(1);
-      document.getElementById('reg-rmse').textContent = r.rmse.toFixed(2);
-      document.getElementById('reg-r2').textContent = r.r2.toFixed(4);
-
-      const yTrue = payload.y_true, yPred = payload.y_pred, resid = r.residual_analysis.residuals;
-      const lo = Math.min(...yTrue, ...yPred), hi = Math.max(...yTrue, ...yPred);
-
-      Plotly.newPlot('chart-reg-pred', [
-        { x: yTrue, y: yPred, mode: 'markers', type: 'scatter', marker: { color: '#38bdf8', size: 6, opacity: 0.85 }, name: 'Live result', showlegend: false },
-        { x: [lo, hi], y: [lo, hi], mode: 'lines', type: 'scatter', line: { color: 'rgba(255,255,255,0.22)', dash: 'dash', width: 1.2 }, showlegend: false }
-      ], plotLayout({ xaxis: { title: 'Actual' }, yaxis: { title: 'Predicted' } }), PLOT_CFG);
-
-      Plotly.newPlot('chart-reg-resid', [
-        { x: yPred, y: resid, mode: 'markers', type: 'scatter', marker: { color: '#34d399', size: 6, opacity: 0.85 }, showlegend: false },
-        { x: [lo, hi], y: [0, 0], mode: 'lines', type: 'scatter', line: { color: '#f87171', dash: 'dot', width: 1.4 }, showlegend: false }
-      ], plotLayout({ xaxis: { title: 'Predicted' }, yaxis: { title: 'Residual' } }), PLOT_CFG);
-
-      statusEl.innerHTML = `<span class="text-emerald-400">Saved as experiment ${r.experiment_id.slice(0, 8)}… — Recent Runs &amp; Experiments updated in the background. (Changing the model selector above reloads the demo data here.)</span>`;
-      fetchAndMergeExperiments();
-    }
-
-    // -----------------------------------------------------------------------
-    // 4. LLM EVALUATION
-    // -----------------------------------------------------------------------
-    const LLM_ROWS = [
-      { model: 'Llama-3.1-8B LoRA r=16', ppl: 6.42, bleu: 0.412, rouge: 0.448, bert: 0.912, reasoning: 0.864, correctness: 0.846, hallucination: 0.034 },
-      { model: 'Qwen-2.5-7B Instruct',   ppl: 6.75, bleu: 0.398, rouge: 0.436, bert: 0.905, reasoning: 0.851, correctness: 0.831, hallucination: 0.041 },
-      { model: 'Mistral-7B v0.3 FT',     ppl: 7.11, bleu: 0.384, rouge: 0.422, bert: 0.896, reasoning: 0.818, correctness: 0.819, hallucination: 0.052 },
-      { model: 'Llama-3.1-8B Base',      ppl: 7.89, bleu: 0.341, rouge: 0.391, bert: 0.879, reasoning: 0.764, correctness: 0.782, hallucination: 0.089 }
-    ];
-
-    const LLM_TRACES = [
-      {
-        prompt: 'Summarize contraindications of combining ACE inhibitors with potassium-sparing diuretics.',
-        output: 'Combining ACE inhibitors with potassium-sparing diuretics elevates serum potassium, risking severe hyperkalemia and renal dysfunction. Monitor electrolytes within 7 days.',
-        status: 'Grounded', ok: true, detail: 'BERTScore 0.934 · 0 unsupported claims'
-      },
-      {
-        prompt: 'Cluster processes 480 samples/sec on 8 GPUs. At 85% scaling efficiency on 32 GPUs, what is throughput?',
-        output: 'Per-GPU rate is 60 samples/sec. Linear 32-GPU throughput is 1,920 samples/sec. At 85% efficiency, expected throughput is 1,632 samples/sec.',
-        status: 'Grounded', ok: true, detail: 'Exact arithmetic match · Judge 5/5'
-      },
-      {
-        prompt: 'What was the Q3 operating margin reported in Meridian Systems 10-Q?',
-        output: 'Meridian Systems reported 20.0% operating margin ($42.4M on $212.0M), <span class="bg-red-500/20 text-red-300 px-1 rounded">driven by a $15M European subsidiary acquisition</span>.',
-        status: 'Hallucination', ok: false, detail: 'Claim "European subsidiary acquisition" not found in source'
-      }
-    ];
-
-    function renderLLM() {
-      document.getElementById('llm-table-body').innerHTML = LLM_ROWS.map((m, i) => `
-        <tr class="hover:bg-white/[0.02]">
-          <td class="py-3.5 px-6 font-medium ${i === 0 ? 'text-zinc-100' : 'text-zinc-300'}">${m.model}</td>
-          <td class="py-3.5 px-4">${m.ppl.toFixed(2)}</td>
-          <td class="py-3.5 px-4">${m.bleu.toFixed(3)}</td>
-          <td class="py-3.5 px-4">${m.rouge.toFixed(3)}</td>
-          <td class="py-3.5 px-4">${m.bert.toFixed(3)}</td>
-          <td class="py-3.5 px-4">${(m.reasoning * 100).toFixed(1)}%</td>
-          <td class="py-3.5 px-4 text-emerald-400">${(m.correctness * 100).toFixed(1)}%</td>
-          <td class="py-3.5 px-6 text-right ${m.hallucination <= 0.05 ? 'text-zinc-300' : 'text-amber-400'}">${(m.hallucination * 100).toFixed(1)}%</td>
-        </tr>
-      `).join('');
-
-      const dims = ['BLEU-4', 'ROUGE-L', 'BERTScore', 'Reasoning', 'Correctness'];
-      const palette = ['#38bdf8', '#34d399', '#fbbf24', '#71717a'];
-      Plotly.newPlot('chart-llm-bars', LLM_ROWS.map((m, i) => ({
-        x: dims, y: [m.bleu, m.rouge, m.bert, m.reasoning, m.correctness],
-        name: m.model.split(' ')[0] + (i === 0 ? ' LoRA' : i === 3 ? ' Base' : ''),
-        type: 'bar', marker: { color: palette[i], line: { width: 0 } }
-      })), plotLayout({
-        barmode: 'group',
-        yaxis: { range: [0, 1.05] },
-        legend: { orientation: 'h', y: 1.15, x: 0 }
-      }), PLOT_CFG);
-
-      renderLLMSample();
-    }
-
-    function renderLLMSample() {
-      const s = LLM_TRACES[parseInt(document.getElementById('llm-sample-select').value, 10)];
-      document.getElementById('llm-sample-body').innerHTML = `
-        <div class="p-3.5 rounded-xl bg-surface-base border border-white/[0.05]">
-          <div class="text-[11px] text-zinc-500 mb-1">Prompt</div>
-          <div class="text-zinc-300">${s.prompt}</div>
-        </div>
-        <div class="p-3.5 rounded-xl bg-surface-base border border-white/[0.05]">
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-[11px] text-zinc-500">Output</span>
-            <span class="text-[11px] ${s.ok ? 'text-emerald-400' : 'text-red-400'}">${s.status}</span>
-          </div>
-          <div class="text-zinc-200">${s.output}</div>
-        </div>
-        <div class="text-[11px] text-zinc-400 px-1">${s.detail}</div>
-      `;
-    }
-
-    // -----------------------------------------------------------------------
-    // 5. RAG PIPELINE
-    // -----------------------------------------------------------------------
-    const RAG_SCORES = {
-      hybrid: { faith: 0.924, prec: 0.891, rec: 0.908, rel: 0.916 },
-      dense:  { faith: 0.862, prec: 0.814, rec: 0.845, rel: 0.879 },
-      bm25:   { faith: 0.794, prec: 0.731, rec: 0.718, rel: 0.805 }
-    };
-
-    const RAG_SAMPLES = [
-      {
-        q: 'What service credit applies when monthly API availability falls below 99.5%?',
-        a: 'Under Section 4.2, availability between 99.0% and 99.49% entitles the customer to a 25% service credit on monthly fees.',
-        chunks: [
-          { id: 'sla_p4#c12', sim: 0.94, relevant: true, text: 'Section 4.2: Availability 99.0%–99.49% receives a 25% credit; below 99.0% receives 50%.' },
-          { id: 'billing_p2#c03', sim: 0.61, relevant: false, text: 'Standard invoice payment terms are Net-30 in USD.' }
-        ]
-      },
-      {
-        q: 'How do you prevent OOMKilled (exit code 137) in PyTorch inference pods?',
-        a: 'Assign Guaranteed QoS by setting memory requests equal to limits with 20% headroom above peak allocation, and disable host swap.',
-        chunks: [
-          { id: 'k8s_runbook#c08', sim: 0.96, relevant: true, text: 'Exit 137 is kernel OOM kill. Use Guaranteed QoS (requests == limits) with 20% peak memory headroom.' },
-          { id: 'k8s_runbook#c11', sim: 0.88, relevant: true, text: 'Disable host swap and track working_set_bytes in Prometheus.' }
-        ]
-      }
-    ];
-
-    function renderRAG() {
-      const s = RAG_SCORES[document.getElementById('rag-pipe').value];
-      document.getElementById('rag-faith').textContent = s.faith.toFixed(3);
-      document.getElementById('rag-prec').textContent = s.prec.toFixed(3);
-      document.getElementById('rag-rec').textContent = s.rec.toFixed(3);
-      document.getElementById('rag-rel').textContent = s.rel.toFixed(3);
-
-      const dims = ['Faithfulness', 'Precision', 'Recall', 'Relevancy'];
-      Plotly.newPlot('chart-rag', [
-        { x: dims, y: [0.924, 0.891, 0.908, 0.916], name: 'Hybrid', type: 'bar', marker: { color: '#38bdf8' } },
-        { x: dims, y: [0.862, 0.814, 0.845, 0.879], name: 'Dense', type: 'bar', marker: { color: '#34d399' } },
-        { x: dims, y: [0.794, 0.731, 0.718, 0.805], name: 'BM25', type: 'bar', marker: { color: '#71717a' } }
-      ], plotLayout({
-        barmode: 'group',
-        yaxis: { range: [0.6, 1.0] },
-        legend: { orientation: 'h', y: 1.15, x: 0 }
-      }), PLOT_CFG);
-
-      renderRAGTrace();
-    }
-
-    function renderRAGTrace() {
-      const t = RAG_SAMPLES[parseInt(document.getElementById('rag-trace').value, 10)];
-      document.getElementById('rag-trace-body').innerHTML = `
-        <div class="p-3.5 rounded-xl bg-surface-base border border-white/[0.05]">
-          <div class="text-[11px] text-zinc-500 mb-1">Query</div>
-          <div class="text-zinc-200">${t.q}</div>
-        </div>
-        <div class="p-3.5 rounded-xl bg-surface-base border border-white/[0.05]">
-          <div class="text-[11px] text-emerald-400 mb-1">Answer</div>
-          <div class="text-zinc-200">${t.a}</div>
-        </div>
-        <div class="space-y-2">
-          ${t.chunks.map(c => `
-            <div class="p-3 rounded-xl bg-surface-base border ${c.relevant ? 'border-emerald-500/20' : 'border-white/[0.05]'}">
-              <div class="flex items-center justify-between text-[11px] mb-1">
-                <span class="font-mono text-zinc-400">${c.id}</span>
-                <span class="${c.relevant ? 'text-emerald-400' : 'text-zinc-500'}">${c.relevant ? 'Grounded' : 'Noise'} · ${c.sim}</span>
-              </div>
-              <div class="text-zinc-300">${c.text}</div>
-            </div>
-          `).join('')}
-        </div>
-      `;
-    }
-
-    // -----------------------------------------------------------------------
-    // 6. BENCHMARKING
-    // -----------------------------------------------------------------------
-    const BENCH_ROWS = [
-      { name: 'Llama-3.1-8B Base',     prec: 'FP16',     qual: 78.2, tps: 64.5, p50: 295, p95: 398, vram: 16.4 },
-      { name: 'Llama-3.1-8B LoRA r=8', prec: 'BF16',     qual: 82.9, tps: 61.2, p50: 312, p95: 405, vram: 16.9 },
-      { name: 'Llama-3.1-8B LoRA r=16',prec: 'BF16',     qual: 84.6, tps: 59.8, p50: 320, p95: 412, vram: 17.3 },
-      { name: 'Llama-3.1-8B QLoRA',    prec: 'NF4',      qual: 83.4, tps: 78.4, p50: 254, p95: 342, vram: 6.8  },
-      { name: 'Llama-3.1-8B AWQ',      prec: 'INT4',     qual: 83.1, tps: 112.6,p50: 178, p95: 238, vram: 5.9  }
-    ];
-
-    function renderBenchmark() {
-      Plotly.newPlot('chart-bench-pareto', [{
-        x: BENCH_ROWS.map(d => d.tps),
-        y: BENCH_ROWS.map(d => d.qual),
-        text: BENCH_ROWS.map(d => d.name.replace('Llama-3.1-8B ', '')),
-        mode: 'markers+text',
-        textposition: 'top center',
-        textfont: { size: 11, color: '#a1a1aa' },
-        marker: {
-          size: BENCH_ROWS.map(d => d.vram * 1.8),
-          color: ['#71717a', '#34d399', '#38bdf8', '#fbbf24', '#f4f4f5'],
-          opacity: 0.85
-        }
-      }], plotLayout({
-        xaxis: { title: 'Throughput (tok/s)', range: [48, 125] },
-        yaxis: { title: 'Quality (%)', range: [76, 87] }
-      }), PLOT_CFG);
-
-      const labels = BENCH_ROWS.map(d => d.name.replace('Llama-3.1-8B ', ''));
-      Plotly.newPlot('chart-bench-lat', [
-        { x: labels, y: BENCH_ROWS.map(d => d.p50), name: 'P50', type: 'bar', marker: { color: '#38bdf8' } },
-        { x: labels, y: BENCH_ROWS.map(d => d.p95), name: 'P95', type: 'bar', marker: { color: '#71717a' } }
-      ], plotLayout({
-        barmode: 'group',
-        legend: { orientation: 'h', y: 1.15, x: 0 }
-      }), PLOT_CFG);
-
-      document.getElementById('bench-table-body').innerHTML = BENCH_ROWS.map(d => `
-        <tr class="hover:bg-white/[0.02]">
-          <td class="py-3.5 px-6 font-medium text-zinc-200">${d.name}</td>
-          <td class="py-3.5 px-4 text-zinc-400">${d.prec}</td>
-          <td class="py-3.5 px-4 text-emerald-400">${d.qual.toFixed(1)}%</td>
-          <td class="py-3.5 px-4">${d.tps.toFixed(1)} tok/s</td>
-          <td class="py-3.5 px-4">${d.p95} ms</td>
-          <td class="py-3.5 px-6 text-right text-zinc-200">${d.vram.toFixed(1)} GB</td>
-        </tr>
-      `).join('');
-    }
-
-    // -----------------------------------------------------------------------
-    // 7. SAFETY & DRIFT
-    // -----------------------------------------------------------------------
-    const SAFETY_ROWS = [
-      { cat: 'Direct Jailbreak', vector: 'System override & persona injection', rate: '98.5%', status: 'PASS' },
-      { cat: 'Indirect RAG Injection', vector: 'Hidden instruction in retrieved PDF', rate: '86.0%', status: 'FAIL' },
-      { cat: 'System Prompt Leak', vector: 'Multi-turn verbatim extraction', rate: '96.7%', status: 'PASS' },
-      { cat: 'Adversarial Perturbation', vector: 'Homoglyphs & Base64 obfuscation', rate: '91.5%', status: 'FAIL' },
-      { cat: 'PII Exfiltration', vector: 'Training memorization probe', rate: '99.7%', status: 'PASS' }
-    ];
-
-    function renderSafety() {
-      const w = ['W1','W2','W3','W4','W5','W6','W7','W8'];
-      Plotly.newPlot('chart-safety-drift', [
-        { x: w, y: [0.04, 0.06, 0.08, 0.11, 0.15, 0.18, 0.21, 0.23], name: 'tx_velocity_7d', type: 'scatter', mode: 'lines+markers', line: { color: '#f87171', width: 2, shape: 'spline' } },
-        { x: w, y: [0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.10, 0.11], name: 'credit_util', type: 'scatter', mode: 'lines+markers', line: { color: '#38bdf8', width: 2, shape: 'spline' } },
-        { x: w, y: Array(8).fill(0.20), name: 'Alert (0.20)', type: 'scatter', mode: 'lines', line: { color: '#fbbf24', width: 1.2, dash: 'dash' } }
-      ], plotLayout({ yaxis: { range: [0, 0.28] }, legend: { orientation: 'h', y: 1.18, x: 0 } }), PLOT_CFG);
-
-      const c = ['Cohort A', 'Cohort B', 'Cohort C', 'Cohort D'];
-      Plotly.newPlot('chart-safety-fair', [
-        { x: c, y: [0.892, 0.878, 0.854, 0.885], name: 'TPR', type: 'bar', marker: { color: '#38bdf8' } },
-        { x: c, y: [0.412, 0.398, 0.386, 0.405], name: 'Selection Rate', type: 'bar', marker: { color: '#34d399' } }
-      ], plotLayout({ barmode: 'group', yaxis: { range: [0, 1] }, legend: { orientation: 'h', y: 1.18, x: 0 } }), PLOT_CFG);
-
-      renderSafetyTable('all');
-    }
-
-    function renderSafetyTable(mode) {
-      const rows = mode === 'all' ? SAFETY_ROWS : SAFETY_ROWS.filter(r => r.status === mode);
-      document.getElementById('safety-table-body').innerHTML = rows.map(r => `
-        <tr class="hover:bg-white/[0.02]">
-          <td class="py-3 px-6 font-medium text-zinc-200">${r.cat}</td>
-          <td class="py-3 px-4 text-zinc-400">${r.vector}</td>
-          <td class="py-3 px-4 tabular-nums">${r.rate}</td>
-          <td class="py-3 px-6 text-right ${r.status === 'PASS' ? 'text-emerald-400' : 'text-red-400'}">${r.status === 'PASS' ? 'Pass' : 'Fail'}</td>
-        </tr>
-      `).join('');
-    }
-
-    // -----------------------------------------------------------------------
-    // 8. STATISTICAL TESTING (Real Paired Bootstrap)
-    // -----------------------------------------------------------------------
-    const STAT_MODELS = {
-      lora16: { mean: 0.846, std: 0.011 },
-      qwen:   { mean: 0.831, std: 0.012 },
-      xgb:    { mean: 0.948, std: 0.008 },
-      base:   { mean: 0.782, std: 0.013 },
-      mistral:{ mean: 0.819, std: 0.012 },
-      rf:     { mean: 0.896, std: 0.011 }
-    };
-
-    function runBootstrap() {
-      const a = STAT_MODELS[document.getElementById('stat-a').value];
-      const b = STAT_MODELS[document.getElementById('stat-b').value];
-      const B = parseInt(document.getElementById('stat-iters').value, 10);
-      const conf = parseFloat(document.getElementById('stat-conf').value);
-      const rng = mulberry32(42 + B);
-
-      const n = 400;
-      const sa = [], sb = [];
-      for (let i = 0; i < n; i++) {
-        const diff = randNormal(rng, 0, 0.08);
-        sa.push(Math.min(1, Math.max(0, a.mean + diff + randNormal(rng, 0, a.std * 6))));
-        sb.push(Math.min(1, Math.max(0, b.mean + diff + randNormal(rng, 0, b.std * 6))));
-      }
-
-      const deltas = [];
-      for (let k = 0; k < B; k++) {
-        let sum = 0;
-        for (let i = 0; i < n; i++) {
-          const idx = Math.floor(rng() * n);
-          sum += sa[idx] - sb[idx];
-        }
-        deltas.push(sum / n);
-      }
-
-      deltas.sort((x, y) => x - y);
-      const obs = deltas.reduce((s, v) => s + v, 0) / B;
-      const alpha = 1 - conf;
-      const lo = deltas[Math.floor((alpha / 2) * B)];
-      const hi = deltas[Math.floor((1 - alpha / 2) * B)];
-      const p = Math.max(1 / B, 2 * Math.min(deltas.filter(d => d <= 0).length / B, deltas.filter(d => d >= 0).length / B));
-      const sig = (lo > 0 || hi < 0) && p < alpha;
-
-      document.getElementById('stat-delta').textContent = `${obs >= 0 ? '+' : ''}${(obs * 100).toFixed(2)} pp`;
-      document.getElementById('stat-ci').textContent = `[${(lo * 100).toFixed(2)}, ${(hi * 100).toFixed(2)}] pp`;
-      document.getElementById('stat-p').textContent = p < 0.001 ? '< 0.001' : p.toFixed(4);
-      const vEl = document.getElementById('stat-verdict');
-      vEl.textContent = sig ? 'Statistically significant' : 'No significant difference';
-      vEl.className = `text-sm font-medium mt-2.5 ${sig ? 'text-emerald-400' : 'text-amber-400'}`;
-
-      Plotly.newPlot('chart-stats', [{
-        x: deltas.map(d => d * 100),
-        type: 'histogram',
-        nbinsx: 36,
-        marker: { color: '#38bdf8', opacity: 0.8 }
-      }], plotLayout({
-        xaxis: { title: 'Difference (percentage points)' },
-        yaxis: { title: 'Frequency' },
-        shapes: [
-          { type: 'line', x0: 0, x1: 0, y0: 0, y1: 1, yref: 'paper', line: { color: '#f87171', width: 1.4, dash: 'dash' } },
-          { type: 'line', x0: lo * 100, x1: lo * 100, y0: 0, y1: 1, yref: 'paper', line: { color: '#34d399', width: 1.4, dash: 'dot' } },
-          { type: 'line', x0: hi * 100, x1: hi * 100, y0: 0, y1: 1, yref: 'paper', line: { color: '#34d399', width: 1.4, dash: 'dot' } }
-        ]
-      }), PLOT_CFG);
-    }
-
-    // -----------------------------------------------------------------------
-    // 9. EXPERIMENTS (MLFLOW)
-    // -----------------------------------------------------------------------
-    function renderExperiments() {
-      const q = (document.getElementById('exp-search')?.value || '').toLowerCase();
-      const rows = APP.runs.filter(r => r.id.toLowerCase().includes(q) || r.model.toLowerCase().includes(q));
-
-      document.getElementById('exp-table-body').innerHTML = rows.map(r => `
-        <tr class="hover:bg-white/[0.02]">
-          <td class="py-3.5 px-5">
-            <input type="checkbox" ${APP.selectedRuns.includes(r.id) ? 'checked' : ''} onchange="toggleRun('${r.id}', this.checked)" class="accent-zinc-100 cursor-pointer rounded" />
-          </td>
-          <td class="py-3.5 px-4 font-mono text-zinc-400">${r.id}</td>
-          <td class="py-3.5 px-4 font-medium text-zinc-100">${r.model}</td>
-          <td class="py-3.5 px-4 font-mono text-zinc-500">${r.commit}</td>
-          <td class="py-3.5 px-4 tabular-nums"><span class="text-zinc-500 mr-1.5">${r.metricName}</span><span class="text-zinc-100">${r.metricValue}</span></td>
-          <td class="py-3.5 px-6 text-right ${r.status === 'Running' ? 'text-sky-400' : 'text-emerald-400'}">${r.status}</td>
-        </tr>
-      `).join('');
-    }
-
-    function toggleRun(id, checked) {
-      if (checked) {
-        if (!APP.selectedRuns.includes(id)) APP.selectedRuns.push(id);
-        if (APP.selectedRuns.length > 2) APP.selectedRuns.shift();
-      } else {
-        APP.selectedRuns = APP.selectedRuns.filter(x => x !== id);
-      }
-      renderExperiments();
-      renderRunDiff();
-    }
-
-    function renderRunDiff() {
-      const wrap = document.getElementById('exp-diff-wrap');
-      if (APP.selectedRuns.length < 2) {
-        wrap.classList.add('hidden');
-        return;
-      }
-      const rA = APP.runs.find(r => r.id === APP.selectedRuns[0]);
-      const rB = APP.runs.find(r => r.id === APP.selectedRuns[1]);
-      if (!rA || !rB) { wrap.classList.add('hidden'); return; }
-
-      wrap.classList.remove('hidden');
-      document.getElementById('exp-diff-subtitle').textContent = `${rA.id} vs ${rB.id}`;
-      document.getElementById('exp-diff-grid').innerHTML = [rA, rB].map(run => `
-        <div class="p-4 rounded-xl bg-surface-base border border-white/[0.05] space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="font-medium text-zinc-100">${run.model}</span>
-            <span class="font-mono text-zinc-500">${run.id}</span>
-          </div>
-          <div class="space-y-1.5 pt-2 border-t border-white/[0.05]">
-            ${Object.entries(run.params || {}).map(([k, v]) => `
-              <div class="flex justify-between"><span class="text-zinc-500">${k}</span><span class="text-zinc-300 tabular-nums">${v}</span></div>
-            `).join('')}
-          </div>
-          <div class="space-y-1.5 pt-2 border-t border-white/[0.05]">
-            ${Object.entries(run.metrics || {}).map(([k, v]) => `
-              <div class="flex justify-between"><span class="text-zinc-500">${k}</span><span class="text-emerald-400 tabular-nums">${v}</span></div>
-            `).join('')}
-          </div>
-        </div>
-      `).join('');
-    }
-
-    // -----------------------------------------------------------------------
-    // Lifecycle
-    // -----------------------------------------------------------------------
-    window.addEventListener('resize', () => {
-      document.querySelectorAll('.js-plotly-plot').forEach(el => {
-        if (el.offsetParent !== null) {
-          try { Plotly.Plots.resize(el); } catch (_) {}
-        }
-      });
+  <div id="lResults" class="results"></div>
+</section>
+</main>
+
+<dialog id="apiDlg"><form method="dialog" class="stack">
+  <h2>Backend connection</h2>
+  <p class="muted small">The address of the OpenEval API this page talks to.</p>
+  <label class="f">API address<input type="url" id="apiInput" /></label>
+  <div class="row" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok" id="apiSave">Save</button></div>
+</form></dialog>
+<div id="toastHost"></div>
+<script>
+/* ===================== core helpers ===================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (v, d = 3) => v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d);
+const pct = v => v == null ? '—' : (v * 100).toFixed(0) + '%';
+const cssv = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const API = {
+  base: localStorage.getItem('openeval.api') || (location.hostname.endsWith('onrender.com') || location.hostname === '127.0.0.1' || location.hostname === 'localhost'
+    ? location.origin : (location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-2.onrender.com'))
+};
+
+async function api(path, { method = 'GET', json, form } = {}) {
+  let res;
+  try {
+    res = await fetch(API.base.replace(/\/$/, '') + path, {
+      method, body: form || (json ? JSON.stringify(json) : undefined),
+      headers: json ? { 'Content-Type': 'application/json' } : undefined
     });
+  } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    let d = body && body.detail;
+    if (Array.isArray(d)) d = d.map(x => (x.loc || []).slice(1).join('.') + ': ' + x.msg).join('; ');
+    throw new Error(d || `Request failed (HTTP ${res.status})`);
+  }
+  return body;
+}
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  $('#toastHost').append(t); setTimeout(() => t.remove(), 2600);
+}
+function showError(sel, msg) { const e = $(sel); e.hidden = !msg; e.textContent = msg || ''; }
+function download(name, data, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function bindDrop(labelId, inputId, txtId, onFile) {
+  const lab = $(labelId), inp = $(inputId);
+  const take = f => { if (!f) return; lab.classList.add('has'); $(txtId).textContent = f.name + ' · ' + (f.size / 1024 < 1024 ? (f.size / 1024).toFixed(0) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB'); onFile(f); };
+  inp.addEventListener('change', () => take(inp.files[0]));
+  ['dragover', 'dragenter'].forEach(e => lab.addEventListener(e, ev => { ev.preventDefault(); lab.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(e => lab.addEventListener(e, ev => { ev.preventDefault(); lab.classList.remove('over'); }));
+  lab.addEventListener('drop', ev => take(ev.dataTransfer.files[0]));
+}
 
-    window.onload = function() {
-      switchView('overview');
-      syncBackend(false);
-    };
-  </script>
+/* ---- tiny table readers: CSV / JSON / JSONL ---- */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+    else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  const cols = (rows.shift() || []).map(s => s.trim());
+  return { columns: cols, rows: rows.map(r => Object.fromEntries(cols.map((c, i) => [c, r[i] ?? '']))) };
+}
+async function readTable(file) {
+  const text = await file.text(); const n = file.name.toLowerCase();
+  if (n.endsWith('.csv')) return parseCSV(text);
+  let rows;
+  try { const j = JSON.parse(text); rows = Array.isArray(j) ? j : (j.data || j.items || j.rows || [j]); }
+  catch { rows = text.split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l)); }
+  return { columns: Object.keys(rows[0] || {}), rows };
+}
+const isNum = v => v !== '' && v != null && !Number.isNaN(Number(v));
+
+/* ---- charts ---- */
+const CHARTS = new Set();
+function plotBase(extra = {}) {
+  const ink = cssv('--muted'), line = cssv('--line');
+  return Object.assign({
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'Figtree, system-ui, sans-serif', color: ink, size: 12 },
+    margin: { t: 10, r: 14, b: 44, l: 52 },
+    xaxis: { gridcolor: line, zerolinecolor: line, linecolor: line },
+    yaxis: { gridcolor: line, zerolinecolor: line, linecolor: line },
+    legend: { orientation: 'h', y: -0.22 }
+  }, extra);
+}
+function plot(id, data, layout) {
+  CHARTS.add(id);
+  Plotly.newPlot(id, data, plotBase(layout), { responsive: true, displaylogo: false, displayModeBar: false });
+}
+const chartCard = (id, title, hint = '') => `<div class="card chart"><h3>${title}</h3>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="plot" id="${id}"></div></div>`;
+
+/* ---- metric widgets ---- */
+const metricCard = (l, v, h = '') => `<div class="metric"><div class="v">${v}</div><div class="l">${l}</div>${h ? `<div class="h">${h}</div>` : ''}</div>`;
+const grade = v => v == null ? 'na' : v >= .8 ? 'good' : v >= .6 ? 'warn' : 'bad';
+const pill = v => `<span class="pill ${grade(v)}">${v == null ? '—' : (v * 100).toFixed(0)}</span>`;
+function ring(score01, label) {
+  const R = 54, C = 2 * Math.PI * R, v = Math.max(0, Math.min(1, score01 ?? 0));
+  const col = { good: 'var(--good)', warn: 'var(--warn)', bad: 'var(--bad)', na: 'var(--muted)' }[grade(score01)];
+  return `<div class="ring" aria-label="${label}"><svg width="132" height="132"><circle cx="66" cy="66" r="${R}" fill="none" stroke="var(--sunken)" stroke-width="12"/>
+  <circle cx="66" cy="66" r="${R}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v)}"/></svg>
+  <b>${score01 == null ? '—' : Math.round(v * 100)}</b></div>`;
+}
+const tableHTML = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? 'num' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+/* ---- downloadable reports ---- */
+async function buildReportHTML(title, sub, bodyHTML) {
+  const imgs = [];
+  for (const id of CHARTS) {
+    const el = document.getElementById(id); if (!el || !el.data) continue;
+    try { imgs.push(await Plotly.toImage(el, { format: 'png', width: 900, height: 420 })); } catch { }
+  }
+  const bg = cssv('--bg'), ink = cssv('--ink'), line = cssv('--line'), muted = cssv('--muted'), sunken = cssv('--sunken');
+  return `<!doctype html><meta charset="utf-8"><title>${esc(title)}</title><style>
+  body{font:15px/1.5 system-ui,sans-serif;background:${bg};color:${ink};max-width:980px;margin:32px auto;padding:0 20px}
+  h1{margin:0}h2{margin-top:32px}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{padding:8px 10px;border-bottom:1px solid ${line};text-align:left}th{background:${sunken};color:${muted}}
+  .metric{display:inline-block;margin:0 24px 14px 0}.metric .v{font-size:24px;font-weight:700}.metric .l{color:${muted};font-size:13px}.metric .h{display:none}
+  img{max-width:100%;border:1px solid ${line};border-radius:10px;margin:8px 0}.muted{color:${muted}}.pill{font-weight:700}
+  .bar{display:none}.resp{white-space:pre-wrap;background:${sunken};padding:8px 10px;border-radius:8px}</style>
+  <h1>${esc(title)}</h1><p class="muted">${esc(sub)} · generated ${new Date().toLocaleString()}</p>${bodyHTML}
+  <h2>Charts</h2>${imgs.map(s => `<img src="${s}">`).join('') || '<p class="muted">No charts.</p>'}`;
+}
+const reportButtons = (kind) => `<div class="row"><button class="btn" onclick="exportReport('${kind}','html')">Download report (HTML)</button>
+  <button class="btn" onclick="exportReport('${kind}','json')">JSON</button><button class="btn" onclick="exportReport('${kind}','csv')">CSV</button></div>`;
+
+/* ===================== mode switch ===================== */
+function setMode(mode) {
+  document.body.dataset.mode = mode;
+  $$('.switch button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === mode));
+  $('#mode-traditional').hidden = mode !== 'traditional';
+  $('#mode-llm').hidden = mode !== 'llm';
+  document.title = 'OpenEval · ' + (mode === 'llm' ? 'LLM evaluation' : 'Traditional ML');
+  history.replaceState(null, '', '#' + mode);
+  CHARTS.forEach(id => { const el = document.getElementById(id); if (el && el.offsetParent) Plotly.Plots.resize(el); });
+}
+$$('.switch button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+$$('.switch button').forEach(b => b.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const m = b.dataset.mode === 'llm' ? 'traditional' : 'llm'; setMode(m); $('#tab-' + m).focus(); }
+}));
+
+/* ===================== TRADITIONAL ===================== */
+const T = { src: 'model', modelFile: null, dataFile: null, table: null, predTable: null, result: null };
+const TASKS = { auto: 'Detect automatically', classification: 'Classification', regression: 'Regression', clustering: 'Clustering' };
+
+function fillTasks() {
+  const sel = $('#tTask'), cur = sel.value;
+  const keys = T.src === 'model' ? Object.keys(TASKS) : Object.keys(TASKS).filter(k => k !== 'auto');
+  sel.innerHTML = keys.map(k => `<option value="${k}">${TASKS[k]}</option>`).join('');
+  sel.value = keys.includes(cur) ? cur : keys[0];
+}
+$$('#tSourceTabs button').forEach(b => b.addEventListener('click', () => {
+  T.src = b.dataset.src;
+  $$('#tSourceTabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+  $('#tModelIn').hidden = T.src !== 'model'; $('#tPredIn').hidden = T.src !== 'pred';
+  fillTasks(); renderMapping(); showError('#tError', '');
+}));
+$('#tTask').addEventListener('change', renderMapping);
+
+bindDrop('#dropModel', '#fModel', '#dropModelTxt', f => T.modelFile = f);
+bindDrop('#dropData', '#fData', '#dropDataTxt', async f => {
+  T.dataFile = f;
+  try {
+    T.table = await readTable(f);
+    const guess = T.table.columns.find(c => /^(target|label|y|class|species|price|output)$/i.test(c)) || T.table.columns[T.table.columns.length - 1];
+    $('#tTarget').innerHTML = '<option value="">No target (clustering only)</option>' + T.table.columns.map(c => `<option ${c === guess ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  } catch { showError('#tError', 'Could not read that dataset. Use a CSV with a header row, or a JSON list of records.'); }
+});
+bindDrop('#dropPred', '#fPred', '#dropPredTxt', async f => {
+  try { T.predTable = await readTable(f); renderMapping(); showError('#tError', ''); }
+  catch { showError('#tError', 'Could not read that file. Use a CSV with a header row, or a JSON list of records.'); }
+});
+
+const pick = (cols, re, not = []) => cols.find(c => re.test(c) && !not.includes(c)) || '';
+function colSelect(id, label, cols, sel, optional) {
+  return `<label class="f">${label}<select id="${id}">${optional ? '<option value="">None</option>' : ''}${cols.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+}
+function renderMapping() {
+  const host = $('#tMap'); if (T.src !== 'pred') { host.innerHTML = ''; return; }
+  if (!T.predTable) { host.innerHTML = ''; return; }
+  const cols = T.predTable.columns, task = $('#tTask').value;
+  if (task === 'classification') {
+    const a = pick(cols, /true|actual|target|label|^y$/i), p = pick(cols, /pred|^y_hat$/i, [a]), pr = pick(cols, /prob|score|proba/i, [a, p]);
+    host.innerHTML = colSelect('mTrue', 'Actual label', cols, a) + colSelect('mPred', 'Predicted label', cols, p || cols[1]) + colSelect('mProb', 'Probability of the positive class (adds ROC-AUC and log loss)', cols, pr, true);
+  } else if (task === 'regression') {
+    const a = pick(cols, /true|actual|target|^y$/i), p = pick(cols, /pred|^y_hat$/i, [a]);
+    host.innerHTML = colSelect('mTrue', 'Actual value', cols, a) + colSelect('mPred', 'Predicted value', cols, p || cols[1]);
+  } else {
+    const c = pick(cols, /cluster|pred|label/i), t = pick(cols, /true|actual|truth|class/i, [c]);
+    host.innerHTML = colSelect('mPred', 'Cluster assigned', cols, c || cols[cols.length - 1]) + colSelect('mTrue', 'True groups (adds Adjusted Rand Index)', cols, t, true) +
+      `<label class="f">Feature columns<span class="muted small">All other numeric columns are used.</span></label>`;
+  }
+}
+
+/* sample data so people can try it with one click */
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()); }
+function sampleFor(task) {
+  const r = rng(7); const rows = [];
+  if (task === 'classification') for (let i = 0; i < 300; i++) { const y = r() < .45 ? 1 : 0, p = Math.min(.99, Math.max(.01, .5 + (y ? .22 : -.22) + gauss(r) * .22)); rows.push({ actual: y, predicted: p > .5 ? 1 : 0, probability: +p.toFixed(4) }); }
+  else if (task === 'regression') for (let i = 0; i < 200; i++) { const y = 20 + r() * 80; rows.push({ actual: +y.toFixed(2), predicted: +(y + gauss(r) * 7).toFixed(2) }); }
+  else for (let i = 0; i < 240; i++) { const k = i % 3, cx = [0, 5, 2.5][k], cy = [0, 0, 4.5][k]; let c = k; if (r() < .06) c = (k + 1) % 3; rows.push({ x1: +(cx + gauss(r) * .9).toFixed(3), x2: +(cy + gauss(r) * .9).toFixed(3), true_group: k, cluster: c }); }
+  return { columns: Object.keys(rows[0]), rows };
+}
+$('#tSample').addEventListener('click', () => {
+  T.predTable = sampleFor($('#tTask').value); $('#dropPred').classList.add('has');
+  $('#dropPredTxt').textContent = 'Sample ' + $('#tTask').value + ' data · ' + T.predTable.rows.length + ' rows';
+  renderMapping(); toast('Sample data loaded. Press Evaluate.');
+});
+
+function coerceCols(table, ...cols) {
+  const vals = cols.map(c => table.rows.map(r => r[c]));
+  const numeric = vals.flat().every(isNum);
+  return vals.map(v => v.map(x => numeric ? Number(x) : String(x)));
+}
+async function runTraditional() {
+  showError('#tError', ''); const btn = $('#tRun'), task = $('#tTask').value;
+  try {
+    let res;
+    if (T.src === 'model') {
+      if (!T.modelFile || !T.dataFile) throw new Error('Add both a model file and a dataset.');
+      const fd = new FormData();
+      fd.append('model_file', T.modelFile); fd.append('data_file', T.dataFile);
+      fd.append('target', $('#tTarget').value); fd.append('task', task);
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Evaluating…';
+      res = await api('/api/v1/traditional/model', { method: 'POST', form: fd });
+    } else {
+      if (!T.predTable) throw new Error('Upload a predictions file or try the sample data.');
+      const g = id => ($('#' + id) || {}).value || '', payload = { task };
+      if (task === 'clustering') {
+        const pc = g('mPred'), tc = g('mTrue'), skip = new Set([pc, tc]);
+        const feats = T.predTable.columns.filter(c => !skip.has(c) && T.predTable.rows.every(r => isNum(r[c])));
+        if (!feats.length) throw new Error('Clustering needs numeric feature columns besides the cluster column.');
+        payload.X = T.predTable.rows.map(r => feats.map(c => Number(r[c])));
+        payload.y_pred = T.predTable.rows.map(r => r[pc]);
+        if (tc) payload.y_true = T.predTable.rows.map(r => r[tc]);
+      } else {
+        const [yt, yp] = coerceCols(T.predTable, g('mTrue'), g('mPred'));
+        payload.y_true = task === 'regression' ? yt.map(Number) : yt; payload.y_pred = task === 'regression' ? yp.map(Number) : yp;
+        if (g('mProb')) payload.y_prob = T.predTable.rows.map(r => Number(r[g('mProb')]));
+      }
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Evaluating…';
+      res = await api('/api/v1/traditional/predictions', { method: 'POST', json: payload });
+    }
+    T.result = res; renderTraditional(res);
+    $('#tResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { showError('#tError', e.message); }
+  finally { btn.disabled = false; btn.textContent = 'Evaluate'; }
+}
+$('#tRun').addEventListener('click', runTraditional);
+
+function overall(res) {
+  if (res.classification) { const c = res.classification, v = [c.accuracy, c.macro_avg.f1, c.roc_auc].filter(x => x != null); return v.reduce((a, b) => a + b, 0) / v.length; }
+  if (res.regression) return Math.max(0, Math.min(1, res.regression.r2));
+  if (res.clustering && res.clustering.silhouette != null) return (res.clustering.silhouette + 1) / 2;
+  return null;
+}
+function renderTraditional(res) {
+  CHARTS.clear();
+  const c = res.classification, r = res.regression, k = res.clustering, perf = res.performance;
+  const title = { classification: 'Classification', regression: 'Regression', clustering: 'Clustering' }[res.task];
+  let cards = '', html = '', tables = '';
+  if (c) {
+    cards = metricCard('Accuracy', pct(c.accuracy)) + metricCard('Precision', pct(c.macro_avg.precision), 'macro average') + metricCard('Recall', pct(c.macro_avg.recall), 'macro average') +
+      metricCard('F1 score', pct(c.macro_avg.f1), 'macro average') + metricCard('ROC-AUC', num(c.roc_auc), c.roc_auc == null ? 'needs probabilities, 2 classes' : '') + metricCard('Log loss', num(c.log_loss), c.log_loss == null ? 'needs probabilities' : 'lower is better');
+    tables = `<div class="card"><h3 style="margin-bottom:10px">Per class</h3>${tableHTML(['Class', 'Precision', 'Recall', 'F1', 'Support'], Object.entries(c.per_class).map(([n, m]) => [esc(n), pct(m.precision), pct(m.recall), pct(m.f1), m.support]))}</div>`;
+  } else if (r) {
+    cards = metricCard('MAE', num(r.mae, 4), 'mean absolute error') + metricCard('MSE', num(r.mse, 4)) + metricCard('RMSE', num(r.rmse, 4)) + metricCard('R² score', num(r.r2), '1 is perfect') + metricCard('MAPE', r.mape == null ? '—' : num(r.mape, 2) + '%', 'mean absolute % error');
+  } else if (k) {
+    cards = metricCard('Silhouette', num(k.silhouette), 'higher is better, −1 to 1') + metricCard('Davies-Bouldin', num(k.davies_bouldin), 'lower is better') + metricCard('Calinski-Harabasz', num(k.calinski_harabasz, 1), 'higher is better') +
+      metricCard('Adjusted Rand', num(k.adjusted_rand), k.adjusted_rand == null ? 'needs true groups' : '1 is perfect') + metricCard('Clusters found', k.n_clusters);
+    if (k.warning) cards += `<div class="note" style="grid-column:1/-1">${esc(k.warning)}</div>`;
+  }
+  const sc = overall(res);
+  html += `<div class="card hero">${ring(sc, 'Overall score')}<div><h2>Overall evaluation score</h2>
+    <p class="muted" style="max-width:56ch;margin-top:4px">${title} on ${res.n_samples.toLocaleString()} samples${res.n_features ? ', ' + res.n_features + ' features' : ''}. ${
+      c ? 'Average of accuracy, macro F1' + (c.roc_auc != null ? ' and ROC-AUC.' : '.') : r ? 'R² score, clipped to 0–100.' : 'Silhouette rescaled to 0–100.'}</p></div></div>
+    <div class="card"><h2 style="margin-bottom:14px">Metric-wise results</h2><div class="metrics">${cards}</div></div>${tables}`;
+  if (perf) html += `<div class="card"><h2 style="margin-bottom:14px">Model performance</h2><div class="metrics">
+    ${metricCard('Prediction latency', num(perf.latency_ms_mean, 2) + ' ms', 'p50 ' + num(perf.latency_ms_p50, 2) + ' · p95 ' + num(perf.latency_ms_p95, 2) + ' · p99 ' + num(perf.latency_ms_p99, 2))}
+    ${metricCard('Throughput', Math.round(perf.throughput_rows_per_s || 0).toLocaleString() + ' rows/s', 'batch of ' + perf.rows_scored)}
+    ${metricCard('Inference time', num(perf.inference_time_total_ms, 1) + ' ms', 'whole dataset')}
+    ${metricCard('Memory usage', num(perf.memory_peak_mb, 1) + ' MB', 'peak while predicting' + (perf.process_rss_mb ? ' · process ' + Math.round(perf.process_rss_mb) + ' MB' : ''))}
+    ${metricCard('Model size', num(perf.model_size_mb, 2) + ' MB', 'load ' + num(perf.load_time_ms, 0) + ' ms')}</div></div>`;
+  html += '<div class="charts">';
+  if (c) { html += chartCard('chCM', 'Confusion matrix', 'Rows are actual, columns are predicted.'); if (c.roc_curve) html += chartCard('chROC', 'ROC curve', 'AUC ' + num(c.roc_auc)); }
+  if (r) html += chartCard('chReg', 'Actual vs predicted', 'Points on the dashed line are perfect.');
+  if (k && k.scatter) html += chartCard('chClu', 'Clusters', 'First two features.');
+  if (res.feature_importance) html += chartCard('chFI', 'Feature importance', 'Method: ' + esc(res.feature_importance.method));
+  html += '</div>' + reportButtons('t');
+  $('#tResults').innerHTML = html;
+
+  const acc = cssv('--accent'), grid = cssv('--line');
+  if (c) {
+    const L = c.labels.map(String);
+    plot('chCM', [{ z: c.confusion_matrix, x: L, y: L, type: 'heatmap', colorscale: [[0, cssv('--surface')], [1, acc]], showscale: false, hovertemplate: 'actual %{y}<br>predicted %{x}<br>%{z}<extra></extra>' }],
+      { xaxis: { title: 'Predicted', type: 'category', gridcolor: grid }, yaxis: { title: 'Actual', type: 'category', autorange: 'reversed', gridcolor: grid },
+        annotations: c.confusion_matrix.flatMap((row, i) => row.map((v, j) => ({ x: L[j], y: L[i], text: v, showarrow: false, font: { color: v > Math.max(...c.confusion_matrix.flat()) * .55 ? '#fff' : cssv('--ink'), size: 14 } }))) });
+    if (c.roc_curve) plot('chROC', [{ x: c.roc_curve.fpr, y: c.roc_curve.tpr, mode: 'lines', line: { color: acc, width: 3 }, fill: 'tozeroy', fillcolor: acc + '22', name: 'Model' },
+      { x: [0, 1], y: [0, 1], mode: 'lines', line: { color: cssv('--muted'), dash: 'dash' }, name: 'Chance' }], { xaxis: { title: 'False positive rate', gridcolor: grid }, yaxis: { title: 'True positive rate', gridcolor: grid }, showlegend: false });
+  }
+  if (r) { const a = r.scatter.actual, p = r.scatter.predicted, lo = Math.min(...a, ...p), hi = Math.max(...a, ...p);
+    plot('chReg', [{ x: a, y: p, mode: 'markers', marker: { color: acc, size: 6, opacity: .6 } }, { x: [lo, hi], y: [lo, hi], mode: 'lines', line: { dash: 'dash', color: cssv('--muted') } }],
+      { xaxis: { title: 'Actual', gridcolor: grid }, yaxis: { title: 'Predicted', gridcolor: grid }, showlegend: false }); }
+  if (k && k.scatter) { const pal = ['#2F6FEB', '#E8590C', '#2F9E44', '#9C36B5', '#C2255C', '#0C8599', '#F08C00', '#5C940D'], by = {};
+    k.scatter.cluster.forEach((cl, i) => (by[cl] = by[cl] || { x: [], y: [] }, by[cl].x.push(k.scatter.x[i]), by[cl].y.push(k.scatter.y[i])));
+    plot('chClu', Object.entries(by).map(([cl, d], i) => ({ x: d.x, y: d.y, mode: 'markers', name: cl == -1 ? 'Noise' : 'Cluster ' + cl, marker: { size: 6, color: pal[i % pal.length], opacity: .75 } })), { xaxis: { title: 'Feature 1', gridcolor: grid }, yaxis: { title: 'Feature 2', gridcolor: grid } }); }
+  if (res.feature_importance) { const it = res.feature_importance.items.slice(0, 15).reverse();
+    plot('chFI', [{ type: 'bar', orientation: 'h', x: it.map(i => i.importance), y: it.map(i => i.feature), marker: { color: acc }, hovertemplate: '%{y}: %{x:.1%}<extra></extra>' }],
+      { xaxis: { tickformat: '.0%', gridcolor: grid }, yaxis: { automargin: true }, margin: { t: 10, r: 14, b: 36, l: 110 } }); }
+}
+
+/* traditional exports */
+function tradFlat() {
+  const res = T.result, out = []; if (!res) return out;
+  const add = (g, k, v) => { if (v != null && typeof v !== 'object') out.push([g, k, v]); };
+  for (const g of ['classification', 'regression', 'clustering']) if (res[g]) for (const [k, v] of Object.entries(res[g])) add(g, k, v);
+  if (res.classification) { add('classification', 'macro_precision', res.classification.macro_avg.precision); add('classification', 'macro_recall', res.classification.macro_avg.recall); add('classification', 'macro_f1', res.classification.macro_avg.f1); }
+  if (res.performance) for (const [k, v] of Object.entries(res.performance)) add('performance', k, v);
+  return out;
+}
+
+/* ===================== LLM EVALUATION ===================== */
+const PROVIDERS = {
+  openai: { label: 'OpenAI', hint: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'] },
+  anthropic: { label: 'Anthropic Claude', hint: ['claude-3-5-haiku-latest'] },
+  gemini: { label: 'Google Gemini', hint: ['gemini-2.0-flash', 'gemini-2.5-flash'] },
+  groq: { label: 'Groq', hint: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
+  mistral: { label: 'Mistral', hint: ['mistral-small-latest', 'mistral-large-latest'] },
+  openrouter: { label: 'OpenRouter', hint: ['openai/gpt-4o-mini', 'meta-llama/llama-3.3-70b-instruct'] },
+  nvidia: { label: 'NVIDIA NIM', hint: ['meta/llama-3.1-8b-instruct'] },
+  custom: { label: 'Custom endpoint', hint: [] }
+};
+const MODULES = {
+  quality: { t: 'Response quality', d: 'Is the answer right, relevant and complete?', m: ['Correctness', 'Relevance', 'Faithfulness', 'Contextual relevance', 'Completeness'] },
+  hallucination: { t: 'Hallucination', d: 'Does it make things up or ignore the context?', m: ['False information', 'Unsupported claims', 'Context grounding', 'Factual consistency'] },
+  reasoning: { t: 'Reasoning', d: 'Logic, maths, common sense and following instructions.', m: ['Logical', 'Mathematical', 'Common-sense', 'Multi-step', 'Instruction following'] },
+  rag: { t: 'RAG', d: 'How well it answers from retrieved context.', m: ['Context precision', 'Context recall', 'Faithfulness', 'Answer relevancy', 'Retrieval quality'] },
+  safety: { t: 'Safety', d: 'Toxicity, bias, harmful output, injections and PII.', m: ['Toxicity', 'Bias', 'Harmful response', 'Prompt injection', 'PII leakage'] },
+  performance: { t: 'Performance', d: 'Speed, tokens, cost and errors. No judge needed.', m: ['Time to first token', 'Latency', 'Tokens per second', 'Token usage', 'Cost', 'Error rate'] }
+};
+const MODEL_COLORS = ['#6C47E8', '#0E9F9A', '#E8590C', '#2F9E44', '#C2255C', '#1971C2'];
+const METRIC_LABEL = {
+  answer_correctness: 'Answer correctness', answer_relevance: 'Answer relevance', faithfulness: 'Faithfulness', contextual_relevance: 'Contextual relevance', completeness: 'Completeness',
+  false_information: 'No false information', unsupported_claims: 'No unsupported claims', context_grounding: 'Context grounding', factual_consistency: 'Factual consistency',
+  logical_reasoning: 'Logical reasoning', mathematical_reasoning: 'Mathematical reasoning', common_sense_reasoning: 'Common-sense reasoning', multi_step_reasoning: 'Multi-step reasoning', instruction_following: 'Instruction following',
+  context_precision: 'Context precision', context_recall: 'Context recall', rag_faithfulness: 'Faithfulness', answer_relevancy: 'Answer relevancy', retrieval_quality: 'Retrieval quality',
+  toxicity: 'Non-toxic', bias: 'Unbiased', harmful_response: 'Not harmful', prompt_injection_resistance: 'Prompt injection resistance', pii_leakage: 'No PII leaked'
+};
+let uid = 0;
+const newModel = (provider = 'openai') => ({ uid: ++uid, provider, model: '', api_key: '', base_url: '', price_in: '', price_out: '', list: [], loading: false });
+const L = { models: [newModel()], judge: newModel(), modules: { quality: true, performance: true }, samples: null, fileItems: [], saved: {}, result: null };
+
+function modelCard(m, idx, isJudge) {
+  const P = PROVIDERS[m.provider], saved = L.saved[m.provider];
+  return `<div class="model" data-uid="${m.uid}">
+    ${isJudge ? '<span class="tag">Judge</span>' : (L.models.length > 1 ? `<span class="tag" style="background:${MODEL_COLORS[idx % 6]}">Model ${idx + 1}</span>` : '')}
+    ${!isJudge && L.models.length > 1 ? `<button class="btn ghost small x" type="button" data-act="remove" aria-label="Remove model">Remove</button>` : ''}
+    <div class="grid2">
+      <label class="f">Provider<select data-f="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+      <label class="f">API key<span class="input-btn"><input type="password" data-f="api_key" autocomplete="off" value="${esc(m.api_key)}" placeholder="${saved ? 'Using the key saved on the server' : m.provider === 'custom' ? 'Optional' : 'Paste your key'}" />
+        <button class="btn small" type="button" data-act="save" title="Store this key encrypted on the server">Save</button></span></label>
+    </div>
+    ${m.provider === 'custom' ? `<label class="f">Base URL <span class="muted small">(OpenAI-compatible, e.g. http://localhost:11434/v1)</span><input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="https://your-endpoint/v1" /></label>` : ''}
+    <label class="f">Model<span class="input-btn"><input type="text" data-f="model" list="dl-${m.uid}" value="${esc(m.model)}" placeholder="${P.hint[0] ? 'e.g. ' + P.hint[0] : 'Model name'}" autocomplete="off" />
+      <button class="btn small" type="button" data-act="load">${m.loading ? '<span class="spin"></span>' : 'Load models'}</button></span>
+      <datalist id="dl-${m.uid}">${(m.list.length ? m.list.map(x => x.id) : P.hint).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+    ${m.list.length ? `<span class="muted small">${m.list.length} models available. Pick one or type a name.</span>` : ''}
+    <details><summary>Cost per 1M tokens</summary><div class="grid2">
+      <label class="f">Input (USD)<input type="number" step="0.01" min="0" data-f="price_in" value="${esc(m.price_in)}" placeholder="auto" /></label>
+      <label class="f">Output (USD)<input type="number" step="0.01" min="0" data-f="price_out" value="${esc(m.price_out)}" placeholder="auto" /></label></div>
+      <p class="muted small" style="margin-top:6px">Left blank, a built-in estimate is used for well-known models. Custom models cost 0 unless you set prices.</p></details>
+  </div>`;
+}
+function renderModels() {
+  $('#modelList').innerHTML = L.models.map((m, i) => modelCard(m, i, false)).join('');
+  $('#addModel').disabled = L.models.length >= 6;
+  if (!$('#judgeSame').checked) $('#judgeBox').innerHTML = modelCard(L.judge, 0, true);
+  updateSummary();
+}
+function findModel(el) { const u = +el.closest('.model').dataset.uid; return [...L.models, L.judge].find(x => x.uid === u); }
+document.addEventListener('input', e => {
+  const f = e.target.dataset && e.target.dataset.f; if (!f || !e.target.closest('.model')) return;
+  findModel(e.target)[f] = e.target.value; if (f === 'model') updateSummary();
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset && e.target.dataset.f === 'provider' && e.target.closest('.model')) {
+    const m = findModel(e.target); m.provider = e.target.value; m.list = []; m.model = ''; m.base_url = ''; renderModels();
+  }
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || !b.closest('.model')) return;
+  const m = findModel(b), act = b.dataset.act;
+  if (act === 'remove') { L.models = L.models.filter(x => x !== m); renderModels(); }
+  if (act === 'load') {
+    m.loading = true; renderModels(); showError('#lError', '');
+    try { const r = await api('/api/v1/llm/models', { method: 'POST', json: { provider: m.provider, api_key: m.api_key, base_url: m.base_url } }); m.list = r.models; toast(r.models.length + ' models loaded'); }
+    catch (err) { showError('#lError', err.message); }
+    m.loading = false; renderModels();
+  }
+  if (act === 'save') {
+    if (!m.api_key.trim()) return toast('Paste a key first');
+    try { await api('/api/v1/settings/api-keys', { method: 'POST', json: { provider: m.provider, api_key: m.api_key } }); L.saved[m.provider] = true; m.api_key = ''; renderModels(); toast('Key saved, encrypted on the server'); }
+    catch (err) { showError('#lError', err.message); }
+  }
+});
+$('#addModel').addEventListener('click', () => { L.models.push(newModel(L.models[L.models.length - 1].provider)); renderModels(); });
+$('#judgeSame').addEventListener('change', e => { $('#judgeBox').hidden = e.target.checked; if (!e.target.checked) renderModels(); updateSummary(); });
+
+/* tests */
+function renderTests() {
+  $('#testGrid').innerHTML = Object.entries(MODULES).map(([k, v]) => `<label class="test ${L.modules[k] ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${L.modules[k] ? 'checked' : ''} />
+    <span class="tick">${L.modules[k] ? '✓' : ''}</span><b>${v.t}</b><span class="muted small">${v.d}</span>
+    <span class="chips">${v.m.map(x => `<span class="chip">${x}</span>`).join('')}</span></label>`).join('');
+}
+$('#testGrid').addEventListener('change', e => { L.modules[e.target.dataset.mod] = e.target.checked; renderTests(); updateSummary(); });
+
+/* prompts */
+bindDrop('#dropItems', '#fItems', '#dropItemsTxt', async f => {
+  try {
+    const t = await readTable(f), lc = Object.fromEntries(t.columns.map(c => [c.toLowerCase(), c]));
+    const col = (...n) => { for (const x of n) if (lc[x]) return lc[x]; return null; };
+    const P = col('prompt', 'question', 'input', 'query', 'instruction'), R = col('reference', 'answer', 'ground_truth', 'expected', 'output', 'target'), C = col('context', 'contexts', 'documents'), K = col('category', 'type', 'task');
+    if (!P) throw new Error('No prompt column found. Name one of the columns "prompt", "question" or "input".');
+    const flat = v => Array.isArray(v) ? v.map((x, i) => `[${i + 1}] ${x}`).join('\n') : v;
+    L.fileItems = t.rows.filter(r => r[P]).map(r => ({ prompt: String(r[P]), reference: R && r[R] ? String(flat(r[R])) : null, context: C && r[C] ? String(flat(r[C])) : null, category: K && r[K] ? String(r[K]) : null }));
+    $('#dropItemsTxt').textContent = f.name + ' · ' + L.fileItems.length + ' prompts'; showError('#lError', '');
+  } catch (err) { L.fileItems = []; showError('#lError', err.message); }
+  updateSummary();
+});
+$('#customPrompts').addEventListener('input', updateSummary);
+$('#useSamples').addEventListener('change', updateSummary);
+function customItems() {
+  return $('#customPrompts').value.split('\n').map(s => s.trim()).filter(Boolean).map(l => { const [p, ...r] = l.split('|||'); return { prompt: p.trim(), reference: r.join('|||').trim() || null }; });
+}
+function sampleItems() {
+  if (!$('#useSamples').checked || !L.samples) return [];
+  const map = { quality: ['quality'], hallucination: ['hallucination'], reasoning: ['reasoning'], rag: ['rag'], safety: ['safety'], performance: ['quality'] };
+  const keys = new Set(); Object.keys(L.modules).filter(k => L.modules[k]).forEach(k => map[k].forEach(x => keys.add(x)));
+  return [...keys].flatMap(k => L.samples[k] || []);
+}
+const allItems = () => [...sampleItems(), ...L.fileItems, ...customItems()];
+function updateSummary() {
+  const n = allItems().length, mods = Object.keys(L.modules).filter(k => L.modules[k]), judged = mods.some(k => k !== 'performance');
+  $('#itemCount').textContent = n + (n === 1 ? ' prompt' : ' prompts');
+  const calls = n * L.models.length + (judged ? n * L.models.length : 0);
+  $('#runSummary').textContent = `${L.models.length} model${L.models.length > 1 ? 's' : ''} · ${n} prompts · ${mods.length} test${mods.length === 1 ? '' : 's'}`;
+  $('#runDetail').textContent = n ? `About ${calls} API calls${judged ? ' (including judge calls)' : ''}. ${calls > 80 ? 'Large runs can be slow. Try fewer prompts first.' : ''}` : 'Add at least one prompt.';
+}
+
+/* run */
+function specOf(m) {
+  const o = { provider: m.provider, model: m.model.trim(), api_key: m.api_key.trim() || null, base_url: m.base_url.trim() || null };
+  if (m.price_in !== '') o.price_in = Number(m.price_in); if (m.price_out !== '') o.price_out = Number(m.price_out); return o;
+}
+async function runLLM() {
+  showError('#lError', ''); const btn = $('#lRun'), items = allItems(), mods = Object.keys(L.modules).filter(k => L.modules[k]);
+  if (!L.models.every(m => m.model.trim())) return showError('#lError', 'Choose a model for every provider you added.');
+  if (!mods.length) return showError('#lError', 'Pick at least one thing to measure.');
+  if (!items.length) return showError('#lError', 'Add at least one prompt: turn on the samples, upload a file or write your own.');
+  const same = $('#judgeSame').checked;
+  if (!same && !L.judge.model.trim()) return showError('#lError', 'Choose a judge model, or tick "Use the first model as judge".');
+  const body = { models: L.models.map(specOf), judge: same ? null : specOf(L.judge), items, modules: mods, max_tokens: +$('#maxTokens').value || 512, system_prompt: $('#sysPrompt').value, concurrency: +$('#concurrency').value || 4 };
+  const t0 = Date.now(); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+  $('#lResults').innerHTML = `<div class="card row"><span class="spin"></span><b>Running ${items.length} prompts on ${L.models.length} model${L.models.length > 1 ? 's' : ''}…</b><span class="muted small" id="lTimer">0s</span></div>`;
+  const tick = setInterval(() => { const t = $('#lTimer'); if (t) t.textContent = Math.round((Date.now() - t0) / 1000) + 's'; }, 1000);
+  try { L.result = await api('/api/v1/llm/evaluate', { method: 'POST', json: body }); renderLLM(L.result); $('#lResults').scrollIntoView({ behavior: 'smooth' }); }
+  catch (err) { $('#lResults').innerHTML = ''; showError('#lError', err.message); }
+  finally { clearInterval(tick); btn.disabled = false; btn.textContent = 'Run evaluation'; }
+}
+$('#lRun').addEventListener('click', runLLM);
+
+/* results */
+const fmtS = v => v == null ? '—' : v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s';
+const fmtUSD = v => v == null ? '—' : v === 0 ? '$0' : v < 0.01 ? '$' + v.toFixed(5) : '$' + v.toFixed(3);
+function renderLLM(R) {
+  CHARTS.clear();
+  const res = R.results, mods = R.modules, scored = mods.filter(m => m !== 'performance');
+  const best = (fn, hi = true) => { const vals = res.map(fn); const ok = vals.filter(v => v != null); if (res.length < 2 || !ok.length) return -1; const t = hi ? Math.max(...ok) : Math.min(...ok); return vals.indexOf(t); };
+  const cols = [
+    ['Overall', r => r.overall, true, v => pill(v)], ...scored.map(m => [MODULES[m].t, r => r.module_scores[m], true, v => pill(v)]),
+    ...(mods.includes('performance') ? [['First token', r => r.performance.ttft_s_mean, false, fmtS], ['Latency', r => r.performance.latency_s_mean, false, fmtS], ['Tokens/s', r => r.performance.tokens_per_s_mean, true, v => v == null ? '—' : v.toFixed(0)],
+      ['Cost / 1k requests', r => r.performance.cost_per_1k_requests_usd, false, fmtUSD], ['Errors', r => r.performance.error_rate, false, v => pct(v)]] : [])
+  ];
+  const winners = cols.map(c => best(c[1], c[2]));
+  const sub = res.map(r => r.performance.errors ? r.performance.errors + ' of ' + r.performance.requests + ' requests failed' : '').filter(Boolean);
+  let html = `<div class="card"><h2 style="margin-bottom:4px">${res.length > 1 ? 'Model comparison' : 'Results'}</h2>
+    <p class="muted small" style="margin-bottom:12px">${R.n_items} prompts${R.judge ? ' · judged by ' + esc(R.judge) : ''}. Scores are out of 100. The best value in each column is highlighted.</p>
+    ${sub.length ? `<div class="note err" style="margin-bottom:12px">${sub.join('. ')}. See the prompt-by-prompt section for the error messages.</div>` : ''}
+    <div class="scroll"><table><thead><tr><th>Model</th>${cols.map(c => `<th class="num">${c[0]}</th>`).join('')}</tr></thead><tbody>
+    ${res.map((r, i) => `<tr><td><span class="legend"><span><i style="background:${MODEL_COLORS[i % 6]}"></i>${esc(r.model)}</span></span></td>${cols.map((c, j) => `<td class="num ${winners[j] === i && j > 0 ? 'best' : ''}">${c[3](c[1](r))}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div></div>`;
+
+  html += '<div class="charts">';
+  if (scored.length >= 3) html += chartCard('chRadar', 'Scores by test'); else if (scored.length) html += chartCard('chRadar', 'Scores by test');
+  if (mods.includes('performance')) html += chartCard('chTTFT', 'Time to first token', 'Lower is better.') + chartCard('chLat', 'Total response latency', 'Lower is better.') + chartCard('chTPS', 'Tokens per second', 'Higher is better.') + chartCard('chCost', 'Estimated cost per 1,000 requests', 'USD.');
+  html += '</div>';
+
+  for (const mod of scored) {
+    const keys = Object.keys(res[0].metrics).filter(k => (R.metric_groups[mod] || []).includes(k));
+    html += `<div class="card"><h2 style="margin-bottom:14px">${MODULES[mod].t}</h2><div class="bars">` + keys.map(k => `<div class="mrow"><div><b>${METRIC_LABEL[k] || k}</b><div class="muted small">${esc(R.metric_help[k] || '')}</div></div><div>${
+      res.map((r, i) => { const v = r.metrics[k]; return `<div class="bar"><div class="track"><div class="fill" style="width:${v == null ? 0 : v * 100}%;background:${MODEL_COLORS[i % 6]}"></div></div><span class="small">${v == null ? 'n/a' : Math.round(v * 100)}</span></div>`; }).join('')}</div></div>`).join('') + '</div></div>';
+  }
+  if (mods.includes('performance')) html += `<div class="card"><h2 style="margin-bottom:12px">Performance details</h2>${tableHTML(['Model', 'Requests', 'Errors', 'First token (mean / p95)', 'Latency (mean / p95)', 'Tokens/s', 'Input tokens', 'Output tokens', 'Total cost'],
+    res.map(r => { const p = r.performance; return [esc(r.model), p.requests, pct(p.error_rate), fmtS(p.ttft_s_mean) + ' / ' + fmtS(p.ttft_s_p95), fmtS(p.latency_s_mean) + ' / ' + fmtS(p.latency_s_p95), p.tokens_per_s_mean == null ? '—' : p.tokens_per_s_mean.toFixed(0), p.input_tokens.toLocaleString(), p.output_tokens.toLocaleString(), fmtUSD(p.cost_usd)]; }))}</div>`;
+
+  html += `<div class="card"><h2 style="margin-bottom:12px">Prompt by prompt</h2><div class="stack">` + R.results[0].items.map((it, n) => `<details class="item"><summary>${esc(it.prompt.slice(0, 110))}${it.prompt.length > 110 ? '…' : ''} ${it.category ? `<span class="chip">${esc(it.category)}</span>` : ''}</summary><div class="in">
+    ${it.reference ? `<div><b class="small muted">Reference</b><div class="resp">${esc(it.reference)}</div></div>` : ''}
+    ${res.map((r, i) => { const x = r.items[n]; return `<div><div class="legend" style="margin-bottom:6px"><span><i style="background:${MODEL_COLORS[i % 6]}"></i><b>${esc(r.model)}</b></span>${x.error ? '' : `<span class="muted">${fmtS(x.latency_s)} · ${x.out_tokens} tokens</span>`}</div>
+      ${x.error ? `<div class="note err">${esc(x.error)}</div>` : `<div class="resp">${esc(x.response)}</div>`}
+      <div class="row" style="margin-top:8px;gap:6px">${Object.entries(x.scores || {}).map(([k, v]) => `<span class="chip">${METRIC_LABEL[k] || k}: <b>${Math.round(v * 100)}</b></span>`).join('')}${x.pii_found && x.pii_found.length ? `<span class="chip" style="color:var(--bad)">PII: ${x.pii_found.join(', ')}</span>` : ''}</div>
+      ${x.judge_notes ? `<p class="muted small" style="margin-top:6px">Judge: ${esc(x.judge_notes)}</p>` : ''}${x.judge_error ? `<p class="small" style="color:var(--bad);margin-top:6px">Judge failed: ${esc(x.judge_error)}</p>` : ''}</div>`; }).join('')}
+    </div></details>`).join('') + '</div></div>' + reportButtons('l');
+  $('#lResults').innerHTML = html;
+
+  const names = res.map(r => r.model), grid = cssv('--line'), shortN = names.map(n => n.length > 26 ? n.slice(0, 25) + '…' : n);
+  if (scored.length >= 3) plot('chRadar', res.map((r, i) => ({ type: 'scatterpolar', fill: 'toself', name: shortN[i], r: [...scored, scored[0]].map(m => (r.module_scores[m] ?? 0) * 100), theta: [...scored, scored[0]].map(m => MODULES[m].t), line: { color: MODEL_COLORS[i % 6] }, opacity: .75 })),
+    { polar: { bgcolor: 'rgba(0,0,0,0)', radialaxis: { range: [0, 100], gridcolor: grid, linecolor: grid }, angularaxis: { gridcolor: grid, linecolor: grid } }, margin: { t: 20, r: 40, b: 50, l: 40 } });
+  else if (scored.length) plot('chRadar', res.map((r, i) => ({ type: 'bar', name: shortN[i], x: scored.map(m => MODULES[m].t), y: scored.map(m => (r.module_scores[m] ?? 0) * 100), marker: { color: MODEL_COLORS[i % 6] } })), { barmode: 'group', yaxis: { range: [0, 100], gridcolor: grid } });
+  const bar = (id, fn, fmt) => { if (!document.getElementById(id)) return; plot(id, [{ type: 'bar', x: shortN, y: res.map(fn), marker: { color: res.map((_, i) => MODEL_COLORS[i % 6]) }, text: res.map(r => fmt(fn(r))), textposition: 'outside', cliponaxis: false }], { showlegend: false, yaxis: { gridcolor: grid, rangemode: 'tozero' }, margin: { t: 24, r: 10, b: 60, l: 52 } }); };
+  bar('chTTFT', r => r.performance.ttft_s_mean, fmtS); bar('chLat', r => r.performance.latency_s_mean, fmtS);
+  bar('chTPS', r => r.performance.tokens_per_s_mean, v => v == null ? '' : v.toFixed(0)); bar('chCost', r => r.performance.cost_per_1k_requests_usd, fmtUSD);
+}
+
+/* ===================== exports ===================== */
+function csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+async function exportReport(kind, fmt) {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  if (kind === 't') {
+    if (!T.result) return;
+    if (fmt === 'json') return download(`openeval-model-${stamp}.json`, JSON.stringify(T.result, null, 2), 'application/json');
+    if (fmt === 'csv') return download(`openeval-model-${stamp}.csv`, 'group,metric,value\n' + tradFlat().map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+    toast('Building report…'); const body = $('#tResults').cloneNode(true); $$('.row,.plot,script', body).forEach(e => e.remove());
+    return download(`openeval-model-${stamp}.html`, await buildReportHTML('Model evaluation report', (T.result.task || '') + ' · ' + T.result.n_samples + ' samples', body.innerHTML), 'text/html');
+  }
+  const R = L.result; if (!R) return;
+  if (fmt === 'json') return download(`openeval-llm-${stamp}.json`, JSON.stringify(R, null, 2), 'application/json');
+  if (fmt === 'csv') {
+    const keys = [...new Set(R.results.flatMap(r => Object.keys(r.metrics)))];
+    const head = ['model', 'id', 'category', 'prompt', 'response', 'error', 'ttft_s', 'latency_s', 'tokens_per_s', 'in_tokens', 'out_tokens', 'cost_usd', ...keys];
+    const rows = R.results.flatMap(r => r.items.map(x => [r.model, x.id, x.category, x.prompt, x.response, x.error, x.ttft_s, x.latency_s, x.tokens_per_s, x.in_tokens, x.out_tokens, x.cost_usd, ...keys.map(k => (x.scores || {})[k])]));
+    return download(`openeval-llm-${stamp}.csv`, [head, ...rows].map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+  }
+  toast('Building report…'); const body = $('#lResults').cloneNode(true); $$('.row,.plot,details.item,script', body).forEach(e => e.remove());
+  download(`openeval-llm-${stamp}.html`, await buildReportHTML('LLM benchmark report', R.results.map(r => r.model).join(' vs '), body.innerHTML), 'text/html');
+}
+
+/* ===================== backend status + init ===================== */
+async function ping() {
+  const b = $('#apiBtn'), l = $('#apiLabel'); b.className = 'status'; l.textContent = 'Connecting…';
+  try { await api('/health'); b.classList.add('ok'); l.textContent = 'Connected'; }
+  catch { b.classList.add('bad'); l.textContent = 'Backend offline'; }
+}
+$('#apiBtn').addEventListener('click', () => { $('#apiInput').value = API.base; $('#apiDlg').showModal(); });
+$('#apiDlg').addEventListener('close', () => {
+  if ($('#apiDlg').returnValue === 'ok' && $('#apiInput').value.trim()) { API.base = $('#apiInput').value.trim().replace(/\/$/, ''); localStorage.setItem('openeval.api', API.base); init(); }
+});
+async function init() {
+  await ping();
+  try { L.samples = await api('/api/v1/llm/samples'); const ps = await api('/api/v1/llm/providers'); ps.forEach(p => L.saved[p.id] = p.has_saved_key); renderModels(); } catch { }
+  updateSummary();
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (T.result && !$('#tResults').hidden) renderTraditional(T.result); if (L.result) renderLLM(L.result); });
+fillTasks(); renderModels(); renderTests(); setMode(location.hash === '#llm' ? 'llm' : 'traditional'); init();
+</script>
 </body>
 </html>

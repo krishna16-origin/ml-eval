@@ -1,0 +1,2230 @@
+diff --git a/README.md b/README.md
+index 611c4a3..0b4b67e 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,14 @@ live judge models.
+   endpoints. Optional live judge calls score quality, hallucination,
+   reasoning, RAG, and safety; performance metrics use observed responses.
+   Model responses and scores are never generated from mock data.
++- **Traditional ML tab (model files):** upload a `.pkl`, `.pickle`, `.joblib`
++  or `.onnx` model plus a CSV/JSON dataset. The backend runs the model and
++  returns classification, regression or clustering metrics, real latency
++  (mean/p50/p95/p99), throughput, peak memory, model size and load time, and
++  feature importance (the model's own, or permutation importance).
++- **Run history, prompt library, Model Arena, preferences:** every
++  evaluation is saved with its full result so it can be re-opened later;
++  prompt suites, arena votes and default settings are stored on the server.
+ - **FastAPI backend:** REST endpoints for evaluation + cross-validation,
+   with Pydantic request/response validation and auto-generated docs at
+   `/docs`.
+@@ -53,16 +61,23 @@ openeval-backend/
+ │   ├── services/
+ │   │   ├── classification_service.py   # business logic + DB writes
+ │   │   ├── regression_service.py
+-│   │   └── llm_eval_service.py     # Live inference, judge scoring, metrics
++│   │   ├── llm_eval_service.py     # Live inference, judge scoring, metrics, arena compare
++│   │   ├── traditional_service.py  # Model-file / predictions evaluation + performance profiling
++│   │   └── workspace_service.py    # Run history, prompt library, votes, preferences
+ │   └── api/routes/
+ │       ├── classification.py       # /api/v1/classification/*
+ │       ├── regression.py           # /api/v1/regression/*
+-│       ├── llm.py                  # /api/v1/llm/evaluate and /samples
++│       ├── llm.py                  # /api/v1/llm/evaluate, /samples, /compare, /compare/vote
++│       ├── traditional.py          # /api/v1/traditional/model and /predictions
++│       ├── workspace.py            # /api/v1/runs and /api/v1/prompts
++│       ├── settings.py             # API keys (save/list/delete) and /preferences
+ │       └── health.py               # /health
+ ├── tests/
+ │   ├── test_classification_metrics.py
+ │   ├── test_regression_metrics.py
+-│   └── test_llm_eval_service.py
++│   ├── test_llm_eval_service.py
++│   ├── test_traditional_api.py     # trains real models, uploads them, checks the numbers
++│   ├── test_workspace_api.py       # prompts, preferences, keys, arena, history
+ ├── requirements.txt
+ ├── .env.example
+ └── run.py
+@@ -174,6 +189,40 @@ they are not replaced with sample outputs. Time-to-first-token is unavailable
+ for the non-streaming provider calls and is returned as `null`. Cost remains
+ unavailable unless input/output prices per million tokens are supplied.
+ 
++### `POST /api/v1/traditional/model` (multipart form)
++Fields: `model_file` (`.pkl`/`.pickle`/`.joblib`/`.onnx`), `data_file`
++(`.csv`/`.json`/`.jsonl`), `target` (column name, empty for clustering) and
++`task` (`auto` | `classification` | `regression` | `clustering`). Returns the
++metrics for that task plus `performance` and `feature_importance`.
++
++> **Security:** pickle and joblib files can run code when they are loaded.
++> Only evaluate model files you trust, and do not expose this endpoint to
++> untrusted users.
++
++### `POST /api/v1/traditional/predictions`
++```json
++{"task": "classification", "y_true": [0,1,1], "y_pred": [0,1,0], "y_prob": [0.2,0.9,0.4]}
++```
++Metrics for predictions you already have. Regression takes numeric
++`y_true`/`y_pred`. Clustering takes `X` (feature rows), `y_pred` (cluster per
++row) and optionally `y_true` for the Adjusted Rand Index.
++
++### `GET /api/v1/runs`, `GET /api/v1/runs/{id}`, `DELETE /api/v1/runs/{id}`
++Saved evaluation runs (Traditional ML and LLM). The list returns summaries;
++the detail call returns the full result so History can re-open it.
++
++### `GET/POST /api/v1/prompts`, `DELETE /api/v1/prompts/{id}`
++The Prompt Library. A suite is `{name, category, body}`, one prompt per line
++with an optional expected answer after `|||`.
++
++### `POST /api/v1/llm/compare` and `POST /api/v1/llm/compare/vote`
++Model Arena. `compare` sends one prompt to two models at once and reports
++each side's answer, latency, tokens or error. `vote` stores `A`, `B` or `tie`.
++
++### `GET/PUT /api/v1/settings/preferences`, `DELETE /api/v1/settings/api-keys/{provider}`
++Default max tokens, parallel requests and system prompt, and removal of a
++saved provider key.
++
+ ### `GET /api/v1/classification/experiments` / `GET /api/v1/regression/experiments`
+ List saved runs (most recent first). `GET .../experiments/{id}` fetches one.
+ 
+diff --git a/app/api/routes/llm.py b/app/api/routes/llm.py
+index a032b87..ebd6c94 100644
+--- a/app/api/routes/llm.py
++++ b/app/api/routes/llm.py
+@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
+ from sqlalchemy.orm import Session
+ 
+ from app.database import get_db
+-from app.schemas.llm import LLMEvaluationRequest
+-from app.services import llm_eval_service
++from app.schemas.llm import ArenaCompareRequest, ArenaVoteRequest, LLMEvaluationRequest
++from app.services import llm_eval_service, workspace_service
+ 
+ router = APIRouter(prefix="/api/v1/llm", tags=["LLM Evaluation"])
+ 
+@@ -16,7 +16,16 @@ def list_llm_samples():
+ @router.post("/evaluate")
+ def evaluate_llm(request: LLMEvaluationRequest, db: Session = Depends(get_db)):
+     try:
+-        return llm_eval_service.evaluate(db, request)
++        result = llm_eval_service.evaluate(db, request)
++        first = result["results"][0] if result["results"] else {}
++        result["run"] = workspace_service.save_run(
++            db,
++            "llm",
++            " vs ".join(r["model"] for r in result["results"]) or "LLM run",
++            first.get("overall"),
++            result,
++        )
++        return result
+     except ValueError as exc:
+         db.rollback()
+         raise HTTPException(status_code=400, detail=str(exc)) from exc
+@@ -26,3 +35,15 @@ def evaluate_llm(request: LLMEvaluationRequest, db: Session = Depends(get_db)):
+     except ConnectionError as exc:
+         db.rollback()
+         raise HTTPException(status_code=502, detail=str(exc)) from exc
++
++
++@router.post("/compare")
++def compare_models(request: ArenaCompareRequest, db: Session = Depends(get_db)):
++    """Model Arena: one prompt, two models, answered side by side (errors are reported per side)."""
++    return llm_eval_service.compare(db, request)
++
++
++@router.post("/compare/vote", status_code=201)
++def vote_compare(request: ArenaVoteRequest, db: Session = Depends(get_db)):
++    """Store a human preference from the Model Arena."""
++    return workspace_service.save_vote(db, request.winner, request.prompt, request.model_a, request.model_b)
+diff --git a/app/api/routes/settings.py b/app/api/routes/settings.py
+index 867c4bd..5cb1b68 100644
+--- a/app/api/routes/settings.py
++++ b/app/api/routes/settings.py
+@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
+ 
+ from app.database import get_db
+ from app.schemas.settings import SaveApiKeyRequest, ApiKeyInfo, ProviderInfo, LiveModelsResponse
+-from app.services import settings_service
++from app.services import settings_service, workspace_service
++from pydantic import BaseModel, Field
+ 
+ router = APIRouter(prefix="/api/v1/settings", tags=["Settings & Secrets"])
+ 
+@@ -54,3 +55,20 @@ def get_live_models(provider: str, db: Session = Depends(get_db)):
+         raise HTTPException(status_code=401, detail=str(e))
+     except ConnectionError as e:
+         raise HTTPException(status_code=502, detail=str(e))
++
++
++class PreferencesRequest(BaseModel):
++    max_tokens: int = Field(512, ge=16, le=4096)
++    concurrency: int = Field(4, ge=1, le=8)
++    system_prompt: str = Field("", max_length=10000)
++
++
++@router.get("/preferences")
++def get_preferences(db: Session = Depends(get_db)):
++    """Default evaluation preferences saved from the Settings page."""
++    return workspace_service.get_preferences(db)
++
++
++@router.put("/preferences")
++def put_preferences(request: PreferencesRequest, db: Session = Depends(get_db)):
++    return workspace_service.save_preferences(db, request.model_dump())
+diff --git a/app/api/routes/traditional.py b/app/api/routes/traditional.py
+new file mode 100644
+index 0000000..4a69c25
+--- /dev/null
++++ b/app/api/routes/traditional.py
+@@ -0,0 +1,78 @@
++from typing import Any, Literal, Optional
++
++from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
++from pydantic import BaseModel, Field
++from sqlalchemy.orm import Session
++
++from app.database import get_db
++from app.models.experiment import Experiment
++from app.services import traditional_service, workspace_service
++
++router = APIRouter(prefix="/api/v1/traditional", tags=["Traditional ML Evaluation"])
++
++
++class PredictionsRequest(BaseModel):
++    task: Literal["classification", "regression", "clustering"]
++    y_true: Optional[list[Any]] = Field(None, description="Ground truth (labels or numbers)")
++    y_pred: Optional[list[Any]] = Field(None, description="Predictions, or cluster assignments for clustering")
++    y_prob: Optional[list[float]] = Field(None, description="Positive-class probability (binary classification)")
++    X: Optional[list[list[float]]] = Field(None, description="Feature rows (clustering only)")
++
++
++def _persist(db: Session, result: dict, source: str, name: str | None = None) -> dict:
++    """Save the run to History and as an experiment row; returns the History summary."""
++    task = result["task"]
++    block = result.get(task) or {}
++    scalars = {k: v for k, v in block.items() if isinstance(v, (int, float, str)) or v is None}
++    if task == "classification":
++        scalars["macro_avg"] = block.get("macro_avg")
++    experiment = Experiment(
++        name=name or f"{task}_{source}",
++        task_type=task,
++        dataset_info={"n_samples": result.get("n_samples"), "n_features": result.get("n_features"), "source": source},
++        metrics=scalars,
++        extra_metadata={"performance": result.get("performance")} if result.get("performance") else None,
++    )
++    db.add(experiment)
++    db.flush()
++    result["experiment_id"] = experiment.id
++    db.commit()
++    summary = workspace_service.save_run(
++        db,
++        "traditional",
++        traditional_service.run_title(result),
++        traditional_service.overall_score(result),
++        result,
++    )
++    result["run"] = summary
++    return result
++
++
++@router.post("/predictions")
++def evaluate_predictions(request: PredictionsRequest, db: Session = Depends(get_db)):
++    """Metrics for predictions the user already has (classification, regression or clustering)."""
++    try:
++        result = traditional_service.evaluate_predictions(request.model_dump())
++    except (ValueError, TypeError) as exc:
++        raise HTTPException(status_code=400, detail=str(exc))
++    return _persist(db, result, "predictions")
++
++
++@router.post("/model")
++async def evaluate_model(
++    model_file: UploadFile = File(...),
++    data_file: UploadFile = File(...),
++    target: str = Form(""),
++    task: str = Form("auto"),
++    db: Session = Depends(get_db),
++):
++    """Load an uploaded model (.pkl/.joblib/.onnx), run it on the dataset, and evaluate it."""
++    model_bytes = await model_file.read(traditional_service.MAX_MODEL_BYTES + 1)
++    data_bytes = await data_file.read(traditional_service.MAX_DATA_BYTES + 1)
++    try:
++        result = traditional_service.evaluate_model_file(
++            model_file.filename or "", model_bytes, data_file.filename or "", data_bytes, target, task
++        )
++    except (ValueError, TypeError) as exc:
++        raise HTTPException(status_code=400, detail=str(exc))
++    return _persist(db, result, "model", name=(model_file.filename or "model").rsplit(".", 1)[0])
+diff --git a/app/api/routes/workspace.py b/app/api/routes/workspace.py
+new file mode 100644
+index 0000000..c3e991c
+--- /dev/null
++++ b/app/api/routes/workspace.py
+@@ -0,0 +1,59 @@
++from typing import Literal, Optional
++
++from fastapi import APIRouter, Depends, HTTPException
++from pydantic import BaseModel, Field
++from sqlalchemy.orm import Session
++
++from app.database import get_db
++from app.services import workspace_service
++
++router = APIRouter(prefix="/api/v1", tags=["Run History & Prompt Library"])
++
++
++# ---- run history -------------------------------------------------------------
++@router.get("/runs")
++def list_runs(kind: Optional[Literal["traditional", "llm"]] = None, limit: int = 200, db: Session = Depends(get_db)):
++    """Saved evaluation runs, newest first (summaries only)."""
++    return {"items": workspace_service.list_runs(db, kind, max(1, min(limit, 500)))}
++
++
++@router.get("/runs/{run_id}")
++def get_run(run_id: str, db: Session = Depends(get_db)):
++    row = workspace_service.get_run(db, run_id)
++    if row is None:
++        raise HTTPException(status_code=404, detail="Run not found")
++    return row.to_dict()
++
++
++@router.delete("/runs/{run_id}")
++def delete_run(run_id: str, db: Session = Depends(get_db)):
++    if not workspace_service.delete_run(db, run_id):
++        raise HTTPException(status_code=404, detail="Run not found")
++    return {"deleted": True, "id": run_id}
++
++
++# ---- prompt library ----------------------------------------------------------------
++class PromptSetCreate(BaseModel):
++    name: str = Field(..., min_length=1, max_length=200)
++    category: str = Field("custom", max_length=40)
++    body: str = Field(..., min_length=1, max_length=200_000)
++
++
++@router.get("/prompts")
++def list_prompts(db: Session = Depends(get_db)):
++    return {"items": workspace_service.list_prompt_sets(db)}
++
++
++@router.post("/prompts", status_code=201)
++def create_prompt(request: PromptSetCreate, db: Session = Depends(get_db)):
++    try:
++        return {"item": workspace_service.create_prompt_set(db, request.name, request.category, request.body)}
++    except ValueError as exc:
++        raise HTTPException(status_code=400, detail=str(exc))
++
++
++@router.delete("/prompts/{set_id}")
++def delete_prompt(set_id: str, db: Session = Depends(get_db)):
++    if not workspace_service.delete_prompt_set(db, set_id):
++        raise HTTPException(status_code=404, detail="Prompt suite not found")
++    return {"deleted": True, "id": set_id}
+diff --git a/app/core/metrics/classification_metrics.py b/app/core/metrics/classification_metrics.py
+index 2fc8836..3176733 100644
+--- a/app/core/metrics/classification_metrics.py
++++ b/app/core/metrics/classification_metrics.py
+@@ -14,6 +14,9 @@ from __future__ import annotations
+ 
+ import numpy as np
+ 
++# np.trapz was renamed to np.trapezoid in NumPy 2.0 (and removed); support both.
++_trapezoid = getattr(np, "trapezoid", None) or np.trapz
++
+ 
+ # --------------------------------------------------------------------------
+ # Confusion matrix
+@@ -158,7 +161,7 @@ def roc_curve_manual(y_true, y_score):
+ def roc_auc_manual(y_true, y_score) -> float:
+     """Area under the ROC curve via the trapezoidal rule."""
+     fpr, tpr, _ = roc_curve_manual(y_true, y_score)
+-    return float(np.trapz(tpr, fpr))
++    return float(_trapezoid(tpr, fpr))
+ 
+ 
+ # --------------------------------------------------------------------------
+diff --git a/app/database.py b/app/database.py
+index 1205db1..415ba74 100644
+--- a/app/database.py
++++ b/app/database.py
+@@ -32,6 +32,6 @@ def get_db():
+ def init_db():
+     """Create all tables. Called once on app startup."""
+     # Import models here so they're registered on Base.metadata before create_all
+-    from app.models import experiment, secret  # noqa: F401
++    from app.models import experiment, secret, workspace  # noqa: F401
+ 
+     Base.metadata.create_all(bind=engine)
+diff --git a/app/main.py b/app/main.py
+index ff02bea..e2af3ab 100644
+--- a/app/main.py
++++ b/app/main.py
+@@ -7,8 +7,13 @@ Run locally (no Docker needed):
+ Then open http://127.0.0.1:8000 for the dashboard or
+ http://127.0.0.1:8000/docs for interactive API docs.
+ """
++import warnings
+ from pathlib import Path
+ 
++# The multipart field is literally called "model_file"; pydantic only warns about the "model_" prefix.
++# This must run before the route modules are imported.
++warnings.filterwarnings("ignore", message=".*protected namespace.*")
++
+ from fastapi import FastAPI
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import FileResponse
+@@ -22,6 +27,8 @@ from app.api.routes import (
+     llm,
+     regression,
+     settings as settings_routes,
++    traditional,
++    workspace,
+ )
+ 
+ FRONTEND_INDEX = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+@@ -52,6 +59,8 @@ app.include_router(regression.router)
+ app.include_router(experiments.router)
+ app.include_router(llm.router)
+ app.include_router(settings_routes.router)
++app.include_router(traditional.router)
++app.include_router(workspace.router)
+ 
+ 
+ @app.on_event("startup")
+@@ -64,7 +73,7 @@ def api_info():
+     return {
+         "message": "OpenEval backend is running",
+         "docs": "/docs",
+-        "modules_live": ["classification", "regression", "llm_evaluation", "experiments", "settings"],
++        "modules_live": ["classification", "regression", "traditional_ml", "llm_evaluation", "model_arena", "run_history", "prompt_library", "experiments", "settings"],
+         "modules_planned": [
+             "benchmarking", "rag_evaluation",
+             "robustness_safety", "experiment_tracking", "statistical_evaluation",
+diff --git a/app/models/workspace.py b/app/models/workspace.py
+new file mode 100644
+index 0000000..13ae4bb
+--- /dev/null
++++ b/app/models/workspace.py
+@@ -0,0 +1,95 @@
++"""
++Workspace tables used by the dashboard beyond raw experiments:
++
++* Run         - one saved evaluation (Traditional ML or LLM) with its full
++                result payload, so History can re-open it after a restart.
++* PromptSet   - a reusable suite of prompts from the Prompt Library.
++* ArenaVote   - a human vote from the Model Arena (A / B / tie).
++* Preference  - small key/value store for workspace defaults.
++"""
++import datetime
++import uuid
++
++from sqlalchemy import Column, DateTime, JSON, String, Text
++
++from app.database import Base
++
++
++def _uuid() -> str:
++    return str(uuid.uuid4())
++
++
++def _iso(value: datetime.datetime | None) -> str | None:
++    # Timestamps are stored as naive UTC; the trailing Z lets browsers localise them.
++    return value.isoformat() + "Z" if value else None
++
++
++class Run(Base):
++    __tablename__ = "runs"
++
++    id = Column(String, primary_key=True, default=_uuid)
++    kind = Column(String, nullable=False, index=True)  # "traditional" | "llm"
++    title = Column(String, nullable=False)
++    score = Column(JSON, nullable=True)  # float in 0..1 or null
++    payload = Column(JSON, nullable=False)
++    created_at = Column(DateTime, default=datetime.datetime.utcnow, index=True)
++
++    def summary(self) -> dict:
++        return {
++            "id": self.id,
++            "kind": self.kind,
++            "title": self.title,
++            "score": self.score,
++            "created_at": _iso(self.created_at),
++        }
++
++    def to_dict(self) -> dict:
++        return {**self.summary(), "payload": self.payload}
++
++
++class PromptSet(Base):
++    __tablename__ = "prompt_sets"
++
++    id = Column(String, primary_key=True, default=_uuid)
++    name = Column(String, nullable=False, index=True)
++    category = Column(String, nullable=False, default="custom")
++    body = Column(Text, nullable=False)
++    created_at = Column(DateTime, default=datetime.datetime.utcnow, index=True)
++
++    def to_dict(self) -> dict:
++        return {
++            "id": self.id,
++            "name": self.name,
++            "category": self.category,
++            "body": self.body,
++            "created_at": _iso(self.created_at),
++        }
++
++
++class ArenaVote(Base):
++    __tablename__ = "arena_votes"
++
++    id = Column(String, primary_key=True, default=_uuid)
++    winner = Column(String, nullable=False)  # "A" | "B" | "tie"
++    prompt = Column(Text, nullable=False)
++    model_a = Column(String, nullable=False)
++    model_b = Column(String, nullable=False)
++    created_at = Column(DateTime, default=datetime.datetime.utcnow, index=True)
++
++    def to_dict(self) -> dict:
++        return {
++            "id": self.id,
++            "winner": self.winner,
++            "prompt": self.prompt,
++            "model_a": self.model_a,
++            "model_b": self.model_b,
++            "created_at": _iso(self.created_at),
++        }
++
++
++class Preference(Base):
++    __tablename__ = "preferences"
++
++    key = Column(String, primary_key=True)
++    value = Column(JSON, nullable=False)
++    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+diff --git a/app/schemas/llm.py b/app/schemas/llm.py
+index 84f863a..c08527f 100644
+--- a/app/schemas/llm.py
++++ b/app/schemas/llm.py
+@@ -1,6 +1,6 @@
+ from typing import Literal
+ 
+-from pydantic import BaseModel, Field, model_validator
++from pydantic import BaseModel, ConfigDict, Field, model_validator
+ 
+ 
+ MetricModule = Literal[
+@@ -44,3 +44,22 @@ class LLMEvaluationRequest(BaseModel):
+         if len(set(self.modules)) != len(self.modules):
+             raise ValueError("modules must not contain duplicates")
+         return self
++
++
++class ArenaCompareRequest(BaseModel):
++    model_config = ConfigDict(protected_namespaces=())
++
++    prompt: str = Field(..., min_length=1, max_length=20000)
++    model_a: LLMModelSpec
++    model_b: LLMModelSpec
++    max_tokens: int = Field(512, ge=16, le=4096)
++    system_prompt: str = Field("", max_length=10000)
++
++
++class ArenaVoteRequest(BaseModel):
++    model_config = ConfigDict(protected_namespaces=())
++
++    winner: Literal["A", "B", "tie"]
++    prompt: str = Field(..., min_length=1, max_length=20000)
++    model_a: str = Field(..., min_length=1, max_length=300)
++    model_b: str = Field(..., min_length=1, max_length=300)
+diff --git a/app/services/llm_eval_service.py b/app/services/llm_eval_service.py
+index 6baf988..7976614 100644
+--- a/app/services/llm_eval_service.py
++++ b/app/services/llm_eval_service.py
+@@ -549,3 +549,53 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
+         "metric_groups": METRIC_KEYS,
+         "metric_help": METRIC_HELP,
+     }
++
++
++def compare(db: Session, request) -> dict[str, Any]:
++    """Send one prompt to two models at the same time and return both answers."""
++    sides = {"a": request.model_a, "b": request.model_b}
++    keys: dict[str, str] = {}
++    failures: dict[str, str] = {}
++    # Keys are resolved here, on the request thread: the DB session is not thread-safe.
++    for name, spec in sides.items():
++        try:
++            if spec.provider == "custom":
++                _custom_chat_url(spec.base_url)
++            keys[name] = _resolve_key(db, spec)
++        except ValueError as exc:
++            failures[name] = str(exc)
++
++    def run(name: str) -> dict[str, Any]:
++        spec = sides[name]
++        out: dict[str, Any] = {
++            "model": f"{spec.provider}/{spec.model}",
++            "response": "",
++            "error": failures.get(name),
++            "latency_s": None,
++            "in_tokens": 0,
++            "out_tokens": 0,
++            "tokens_per_s": None,
++        }
++        if out["error"]:
++            return out
++        started = time.perf_counter()
++        try:
++            result = _call_model(spec, request.prompt, request.system_prompt, request.max_tokens, keys[name])
++        except ConnectionError as exc:
++            out["error"] = str(exc)
++            out["latency_s"] = time.perf_counter() - started
++            return out
++        latency = time.perf_counter() - started
++        out.update(
++            response=result["text"],
++            latency_s=latency,
++            in_tokens=result["input_tokens"],
++            out_tokens=result["output_tokens"],
++            tokens_per_s=result["output_tokens"] / latency if latency > 0 and result["output_tokens"] else None,
++        )
++        return out
++
++    with ThreadPoolExecutor(max_workers=2) as pool:
++        future_a, future_b = pool.submit(run, "a"), pool.submit(run, "b")
++        a, b = future_a.result(), future_b.result()
++    return {"prompt": request.prompt, "a": a, "b": b}
+diff --git a/app/services/traditional_service.py b/app/services/traditional_service.py
+new file mode 100644
+index 0000000..4901d22
+--- /dev/null
++++ b/app/services/traditional_service.py
+@@ -0,0 +1,726 @@
++"""
++Traditional ML evaluation for the dashboard's "Traditional ML" tab.
++
++Two entry points, matching the two ways the UI can be used:
++
++* evaluate_predictions - the user already has predictions (y_true / y_pred,
++  optionally probabilities or clustering features). Pure metrics.
++* evaluate_model_file  - the user uploads a trained model (.pkl / .pickle /
++  .joblib / .onnx) and a dataset. We load the model, run it, and compute the
++  metrics plus real performance numbers (latency, throughput, memory, size)
++  and feature importance.
++
++Classification and regression metrics reuse the from-scratch NumPy
++implementations in app/core/metrics. Clustering metrics come from
++scikit-learn (they are not part of the manual-implementation roadmap).
++
++SECURITY: pickle / joblib files can execute arbitrary code when loaded. The UI
++warns about this; only evaluate model files you trust.
++"""
++from __future__ import annotations
++
++import io
++import json
++import math
++import os
++import pickle
++import time
++import tracemalloc
++from pathlib import Path
++from typing import Any
++
++import numpy as np
++import pandas as pd
++
++from app.core.metrics.classification_metrics import (
++    full_classification_report,
++    roc_auc_manual,
++    roc_curve_manual,
++)
++from app.core.metrics.regression_metrics import full_regression_report
++
++MAX_MODEL_BYTES = 200 * 1024 * 1024
++MAX_DATA_BYTES = 100 * 1024 * 1024
++MAX_ROWS = 200_000
++SCATTER_POINTS = 2000
++LATENCY_SAMPLES = 200
++LATENCY_BUDGET_S = 8.0
++IMPORTANCE_ROWS = 500
++IMPORTANCE_FEATURES = 60
++TASKS = {"classification", "regression", "clustering"}
++
++
++# --------------------------------------------------------------------------
++# JSON-safe output
++# --------------------------------------------------------------------------
++def clean(value: Any) -> Any:
++    """Convert numpy / pandas scalars to plain Python and NaN / inf to None."""
++    if isinstance(value, dict):
++        return {str(k): clean(v) for k, v in value.items()}
++    if isinstance(value, (list, tuple)):
++        return [clean(v) for v in value]
++    if isinstance(value, np.ndarray):
++        return clean(value.tolist())
++    if isinstance(value, np.generic):
++        return clean(value.item())
++    if isinstance(value, float):
++        return value if math.isfinite(value) else None
++    return value
++
++
++def _native(values) -> list:
++    return [v.item() if isinstance(v, np.generic) else v for v in values]
++
++
++# --------------------------------------------------------------------------
++# Label helpers
++# --------------------------------------------------------------------------
++def _align_labels(y_true: list, y_pred: list) -> tuple[list, list]:
++    """Make true and predicted labels comparable (e.g. 1 vs "1", 1.0 vs 1)."""
++    def norm(v):
++        if isinstance(v, bool):
++            return int(v)
++        if isinstance(v, float) and v.is_integer():
++            return int(v)
++        return v
++
++    yt, yp = [norm(v) for v in y_true], [norm(v) for v in y_pred]
++    types_t, types_p = {type(v) for v in yt}, {type(v) for v in yp}
++    if types_t != types_p or len(types_t) > 1:
++        yt, yp = [str(v) for v in yt], [str(v) for v in yp]
++    return yt, yp
++
++
++def _sorted_labels(values: set) -> list:
++    try:
++        return sorted(values)
++    except TypeError:
++        return sorted(values, key=str)
++
++
++def _log_loss(y_true_bin: np.ndarray, p: np.ndarray) -> float:
++    eps = 1e-15
++    p = np.clip(np.asarray(p, dtype=float), eps, 1 - eps)
++    y = np.asarray(y_true_bin, dtype=float)
++    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
++
++
++def _multiclass_log_loss(y_true: list, proba: np.ndarray, classes: list) -> float | None:
++    index = {c: i for i, c in enumerate(classes)}
++    if any(t not in index for t in y_true):
++        return None
++    eps = 1e-15
++    p = np.clip(np.asarray(proba, dtype=float), eps, 1.0)
++    p = p / p.sum(axis=1, keepdims=True)
++    picked = p[np.arange(len(y_true)), [index[t] for t in y_true]]
++    return float(-np.mean(np.log(picked)))
++
++
++# --------------------------------------------------------------------------
++# Metric builders (shared by both entry points)
++# --------------------------------------------------------------------------
++def _classification_block(
++    y_true: list,
++    y_pred: list,
++    y_prob: list[float] | None = None,
++    proba: np.ndarray | None = None,
++    classes: list | None = None,
++) -> dict:
++    y_true, y_pred = _align_labels(y_true, y_pred)
++    labels = _sorted_labels(set(y_true) | set(y_pred))
++    report = full_classification_report(y_true, y_pred, y_prob=None, labels=labels)
++    report["labels"] = _native(report["labels"])
++
++    # Binary: positive class is the larger label, matching full_classification_report.
++    # A model's own class order wins when it is known.
++    score = None
++    pos_label = None
++    if len(labels) == 2:
++        pos_label = labels[1]
++        if classes is not None and len(classes) == 2:
++            cls_aligned = [c.item() if isinstance(c, np.generic) else c for c in classes]
++            if all(type(c) is not type(labels[0]) for c in cls_aligned):
++                cls_aligned = [str(c) for c in cls_aligned]
++            if set(cls_aligned) == set(labels):
++                pos_label = cls_aligned[1]
++                if proba is not None:
++                    score = np.asarray(proba, dtype=float)[:, 1]
++        if score is None and y_prob is not None:
++            score = np.asarray(y_prob, dtype=float)
++        if score is None and proba is not None and np.asarray(proba).shape[1] == 2:
++            score = np.asarray(proba, dtype=float)[:, 1]
++
++    report["roc_auc"] = None
++    report["roc_curve"] = None
++    report["log_loss"] = None
++    if score is not None and len(score) == len(y_true):
++        y_bin = np.array([1 if t == pos_label else 0 for t in y_true])
++        try:
++            fpr, tpr, _ = roc_curve_manual(y_bin, score)
++            report["roc_curve"] = {"fpr": fpr.tolist(), "tpr": tpr.tolist()}
++            report["roc_auc"] = roc_auc_manual(y_bin, score)
++        except ValueError:
++            pass
++        report["log_loss"] = _log_loss(y_bin, score)
++    elif proba is not None and classes is not None and np.asarray(proba).shape[1] == len(classes):
++        cls = [c.item() if isinstance(c, np.generic) else c for c in classes]
++        if {type(c) for c in cls} != {type(t) for t in y_true}:
++            cls = [str(c) for c in cls]
++            y_true_cmp = [str(t) for t in y_true]
++        else:
++            y_true_cmp = y_true
++        report["log_loss"] = _multiclass_log_loss(y_true_cmp, np.asarray(proba), cls)
++    return report
++
++
++def _regression_block(y_true, y_pred, rng: np.random.Generator) -> dict:
++    yt = np.asarray(y_true, dtype=float)
++    yp = np.asarray(y_pred, dtype=float)
++    if not (np.isfinite(yt).all() and np.isfinite(yp).all()):
++        raise ValueError("Regression values must be finite numbers (found NaN or infinity).")
++    report = full_regression_report(yt, yp)
++    report.pop("residual_analysis", None)
++    nonzero = yt != 0
++    report["mape"] = float(np.mean(np.abs((yt[nonzero] - yp[nonzero]) / yt[nonzero])) * 100) if nonzero.any() else None
++    idx = np.arange(len(yt))
++    if len(idx) > SCATTER_POINTS:
++        idx = np.sort(rng.choice(idx, SCATTER_POINTS, replace=False))
++    report["scatter"] = {"actual": yt[idx].tolist(), "predicted": yp[idx].tolist()}
++    return report
++
++
++def _cluster_ids(values) -> np.ndarray:
++    """Cluster assignments as integers (strings are factorized, -1 stays noise)."""
++    arr = pd.Series(list(values))
++    numeric = pd.to_numeric(arr, errors="coerce")
++    if numeric.notna().all() and (numeric == numeric.round()).all():
++        return numeric.astype(int).to_numpy()
++    codes, _ = pd.factorize(arr.astype(str))
++    return codes.astype(int)
++
++
++def _clustering_block(X: np.ndarray, y_pred, y_true, rng: np.random.Generator) -> dict:
++    from sklearn import metrics as skm
++
++    X = np.asarray(X, dtype=float)
++    if not np.isfinite(X).all():
++        raise ValueError("Clustering features must be finite numbers (found NaN or infinity).")
++    labels = _cluster_ids(y_pred)
++    if len(labels) != len(X):
++        raise ValueError("Cluster assignments and features must have the same number of rows.")
++
++    non_noise = labels != -1
++    n_clusters = len(set(labels[non_noise].tolist()))
++    result: dict[str, Any] = {
++        "n_clusters": n_clusters,
++        "silhouette": None,
++        "davies_bouldin": None,
++        "calinski_harabasz": None,
++        "adjusted_rand": None,
++        "scatter": None,
++    }
++    warnings = []
++    Xn, ln = X[non_noise], labels[non_noise]
++    if n_clusters >= 2 and len(Xn) > n_clusters:
++        sample = min(len(Xn), 5000)
++        result["silhouette"] = float(skm.silhouette_score(Xn, ln, sample_size=sample if sample < len(Xn) else None, random_state=42))
++        result["davies_bouldin"] = float(skm.davies_bouldin_score(Xn, ln))
++        result["calinski_harabasz"] = float(skm.calinski_harabasz_score(Xn, ln))
++    else:
++        warnings.append("Fewer than two clusters were found, so silhouette, Davies-Bouldin and Calinski-Harabasz are undefined.")
++    if (~non_noise).any():
++        warnings.append(f"{int((~non_noise).sum())} points were labelled noise (-1) and left out of the quality scores.")
++    if y_true is not None:
++        result["adjusted_rand"] = float(skm.adjusted_rand_score(_cluster_ids(y_true), labels))
++    if warnings:
++        result["warning"] = " ".join(warnings)
++
++    if X.shape[1] >= 2:
++        idx = np.arange(len(X))
++        if len(idx) > SCATTER_POINTS:
++            idx = np.sort(rng.choice(idx, SCATTER_POINTS, replace=False))
++        result["scatter"] = {"x": X[idx, 0].tolist(), "y": X[idx, 1].tolist(), "cluster": labels[idx].tolist()}
++    return result
++
++
++def _overall(result: dict) -> float | None:
++    """The 0..1 score shown in the dashboard ring; mirrors the frontend."""
++    task = result.get("task")
++    if task == "classification":
++        c = result["classification"]
++        vals = [v for v in (c["accuracy"], c["macro_avg"]["f1"], c.get("roc_auc")) if v is not None]
++        return sum(vals) / len(vals) if vals else None
++    if task == "regression":
++        r2 = result["regression"]["r2"]
++        return max(0.0, min(1.0, r2)) if r2 is not None else 0.0
++    if task == "clustering":
++        s = result["clustering"]["silhouette"]
++        return (s + 1) / 2 if s is not None else None
++    return None
++
++
++def run_title(result: dict) -> str:
++    return f"{str(result.get('task') or 'ML').capitalize()} · {result.get('n_samples', 0)} samples"
++
++
++def overall_score(result: dict) -> float | None:
++    return _overall(result)
++
++
++# --------------------------------------------------------------------------
++# 1) Predictions already computed
++# --------------------------------------------------------------------------
++def evaluate_predictions(payload: dict) -> dict:
++    task = payload.get("task")
++    if task not in TASKS:
++        raise ValueError("Task must be classification, regression or clustering.")
++    rng = np.random.default_rng(42)
++    result: dict[str, Any] = {"task": task}
++
++    if task == "clustering":
++        X = payload.get("X")
++        y_pred = payload.get("y_pred")
++        if not X or not y_pred:
++            raise ValueError("Clustering needs feature rows (X) and the cluster assigned to each row (y_pred).")
++        if len(X) != len(y_pred):
++            raise ValueError("X and y_pred must have the same number of rows.")
++        y_true = payload.get("y_true")
++        if y_true is not None and len(y_true) != len(y_pred):
++            raise ValueError("y_true and y_pred must have the same length.")
++        if len(y_pred) < 3:
++            raise ValueError("Need at least 3 rows to evaluate clustering.")
++        result["n_samples"] = len(y_pred)
++        result["n_features"] = len(X[0])
++        result["clustering"] = _clustering_block(np.asarray(X, dtype=float), y_pred, y_true, rng)
++        return clean(result)
++
++    y_true, y_pred = payload.get("y_true"), payload.get("y_pred")
++    if not y_true or not y_pred:
++        raise ValueError("y_true and y_pred are required.")
++    if len(y_true) != len(y_pred):
++        raise ValueError("y_true and y_pred must be the same length.")
++    result["n_samples"] = len(y_true)
++
++    if task == "classification":
++        y_prob = payload.get("y_prob")
++        if y_prob is not None and len(y_prob) != len(y_true):
++            raise ValueError("y_prob must have one value per row.")
++        if y_prob is not None and not all(v is not None and 0 <= float(v) <= 1 for v in y_prob):
++            raise ValueError("Probabilities must be numbers between 0 and 1.")
++        result["classification"] = _classification_block(y_true, y_pred, y_prob=y_prob)
++    else:
++        try:
++            result["regression"] = _regression_block(y_true, y_pred, rng)
++        except (TypeError, ValueError) as exc:
++            raise ValueError(f"Regression needs numeric actual and predicted values. {exc}") from exc
++    return clean(result)
++
++
++# --------------------------------------------------------------------------
++# 2) Uploaded model + dataset
++# --------------------------------------------------------------------------
++def _read_table(filename: str, raw: bytes) -> pd.DataFrame:
++    if len(raw) > MAX_DATA_BYTES:
++        raise ValueError(f"Dataset is larger than {MAX_DATA_BYTES // (1024 * 1024)} MB.")
++    name = (filename or "").lower()
++    try:
++        if name.endswith(".csv"):
++            df = pd.read_csv(io.BytesIO(raw))
++        else:
++            text = raw.decode("utf-8-sig")
++            try:
++                data = json.loads(text)
++                if isinstance(data, dict):
++                    data = data.get("data") or data.get("items") or data.get("rows") or [data]
++                df = pd.DataFrame(data)
++            except json.JSONDecodeError:
++                df = pd.DataFrame([json.loads(line) for line in text.splitlines() if line.strip()])
++    except Exception as exc:  # noqa: BLE001 - surface any parser failure as a readable message
++        raise ValueError(f"Could not read the dataset ({exc}). Use a CSV with a header row, or JSON records.") from exc
++    if df.empty:
++        raise ValueError("The dataset has no rows.")
++    if len(df) > MAX_ROWS:
++        raise ValueError(f"Dataset has {len(df):,} rows; the limit is {MAX_ROWS:,}.")
++    return df
++
++
++class _Predictor:
++    """Uniform wrapper around a scikit-learn style object or an ONNX session."""
++
++    def __init__(self, kind: str, model: Any):
++        self.kind = kind
++        self.model = model
++        self.classes: list | None = None
++        self.feature_names: list[str] | None = None
++        self.hint: str | None = None
++        self.static_labels: np.ndarray | None = None
++
++    # ---- scikit-learn / pickle ------------------------------------------
++    @classmethod
++    def from_object(cls, obj: Any) -> "_Predictor":
++        if isinstance(obj, dict):
++            for key in ("model", "estimator", "pipeline", "clf", "classifier", "regressor"):
++                if key in obj:
++                    obj = obj[key]
++                    break
++        p = cls("sklearn", obj)
++        has_predict = callable(getattr(obj, "predict", None))
++        if not has_predict and getattr(obj, "labels_", None) is not None:
++            p.static_labels = np.asarray(obj.labels_)
++        elif not has_predict:
++            raise ValueError("The loaded object has no predict() method, so it cannot be evaluated. Save a fitted estimator or pipeline.")
++        names = getattr(obj, "feature_names_in_", None)
++        if names is None and hasattr(obj, "steps"):
++            names = getattr(obj.steps[0][1], "feature_names_in_", None)
++        p.feature_names = [str(n) for n in names] if names is not None else None
++        classes = getattr(obj, "classes_", None)
++        if classes is None and hasattr(obj, "steps"):
++            classes = getattr(obj.steps[-1][1], "classes_", None)
++        p.classes = _native(classes) if classes is not None else None
++        kind_attr = getattr(obj, "_estimator_type", None)
++        if kind_attr is None and hasattr(obj, "steps"):
++            kind_attr = getattr(obj.steps[-1][1], "_estimator_type", None)
++        p.hint = {"classifier": "classification", "regressor": "regression", "clusterer": "clustering"}.get(kind_attr)
++        if p.hint is None and (p.static_labels is not None or hasattr(obj, "cluster_centers_")):
++            p.hint = "clustering"
++        return p
++
++    # ---- ONNX -----------------------------------------------------------
++    @classmethod
++    def from_onnx(cls, raw: bytes) -> "_Predictor":
++        try:
++            import onnxruntime as ort
++        except ImportError as exc:
++            raise ValueError("ONNX support needs the 'onnxruntime' package. Run: pip install onnxruntime") from exc
++        try:
++            session = ort.InferenceSession(raw, providers=["CPUExecutionProvider"])
++        except Exception as exc:  # noqa: BLE001
++            raise ValueError(f"Could not load the ONNX model: {exc}") from exc
++        p = cls("onnx", session)
++        outputs = session.get_outputs()
++        if len(outputs) >= 2:
++            p.hint = "classification"
++        return p
++
++    def _onnx_run(self, X: pd.DataFrame) -> list:
++        session = self.model
++        inputs = session.get_inputs()
++        feed = {}
++        if len(inputs) == 1:
++            feed[inputs[0].name] = X.to_numpy(dtype=np.float32)
++        else:
++            if len(inputs) != X.shape[1]:
++                raise ValueError(f"The ONNX model expects {len(inputs)} inputs but the dataset has {X.shape[1]} feature columns.")
++            for inp, col in zip(inputs, X.columns):
++                col_vals = X[col].to_numpy().reshape(-1, 1)
++                if "string" in inp.type:
++                    feed[inp.name] = col_vals.astype(str)
++                elif "int64" in inp.type:
++                    feed[inp.name] = col_vals.astype(np.int64)
++                else:
++                    feed[inp.name] = col_vals.astype(np.float32)
++        try:
++            return session.run(None, feed)
++        except Exception as exc:  # noqa: BLE001
++            raise ValueError(f"The ONNX model could not score this dataset: {exc}") from exc
++
++    # ---- common API -----------------------------------------------------
++    def prepare(self, df: pd.DataFrame, target: str | None) -> pd.DataFrame:
++        if self.feature_names:
++            missing = [n for n in self.feature_names if n not in df.columns]
++            if missing:
++                raise ValueError(f"The dataset is missing columns the model was trained on: {', '.join(missing[:8])}{'…' if len(missing) > 8 else ''}.")
++            return df[self.feature_names]
++        X = df.drop(columns=[target]) if target and target in df.columns else df
++        if X.shape[1] == 0:
++            raise ValueError("No feature columns are left after removing the target column.")
++        return X
++
++    def _matrix(self, X: pd.DataFrame):
++        if self.kind == "sklearn" and not self.feature_names and all(pd.api.types.is_numeric_dtype(t) for t in X.dtypes):
++            return X.to_numpy()  # model was fitted without column names
++        return X
++
++    def predict(self, X: pd.DataFrame) -> np.ndarray:
++        if self.static_labels is not None:
++            if len(self.static_labels) != len(X):
++                raise ValueError(
++                    "This clustering model has no predict() method and was fitted on a different number of rows. "
++                    "Evaluate it on the data it was fitted on, or upload its cluster assignments as a predictions file."
++                )
++            return self.static_labels
++        if self.kind == "onnx":
++            out = self._onnx_run(X)
++            return np.asarray(out[0]).reshape(len(X), -1)[:, 0] if np.asarray(out[0]).ndim > 1 else np.asarray(out[0])
++        try:
++            return np.asarray(self.model.predict(self._matrix(X)))
++        except Exception as exc:  # noqa: BLE001
++            raise ValueError(f"The model could not score this dataset: {exc}") from exc
++
++    def predict_proba(self, X: pd.DataFrame) -> np.ndarray | None:
++        if self.static_labels is not None:
++            return None
++        if self.kind == "onnx":
++            out = self._onnx_run(X)
++            if len(out) < 2:
++                return None
++            raw = out[1]
++            if isinstance(raw, list) and raw and isinstance(raw[0], dict):
++                keys = _sorted_labels(set().union(*[set(r.keys()) for r in raw]))
++                self.classes = self.classes or keys
++                return np.asarray([[r.get(k, 0.0) for k in keys] for r in raw], dtype=float)
++            arr = np.asarray(raw, dtype=float)
++            return arr if arr.ndim == 2 else None
++        if not callable(getattr(self.model, "predict_proba", None)):
++            return None
++        try:
++            return np.asarray(self.model.predict_proba(self._matrix(X)), dtype=float)
++        except Exception:  # noqa: BLE001 - probabilities are optional
++            return None
++
++
++def _load_model(filename: str, raw: bytes) -> tuple[_Predictor, float]:
++    if len(raw) > MAX_MODEL_BYTES:
++        raise ValueError(f"Model file is larger than {MAX_MODEL_BYTES // (1024 * 1024)} MB.")
++    name = (filename or "").lower()
++    started = time.perf_counter()
++    if name.endswith(".onnx"):
++        predictor = _Predictor.from_onnx(raw)
++    elif name.endswith((".pkl", ".pickle", ".joblib")):
++        try:
++            if name.endswith(".joblib"):
++                import joblib
++
++                obj = joblib.load(io.BytesIO(raw))
++            else:
++                obj = pickle.loads(raw)  # noqa: S301 - documented: only trusted models
++        except ModuleNotFoundError as exc:
++            raise ValueError(f"The model needs a package that is not installed on the server: {exc.name}.") from exc
++        except Exception as exc:  # noqa: BLE001
++            raise ValueError(f"Could not load the model file ({type(exc).__name__}: {exc}). Check it was saved with the same scikit-learn version.") from exc
++        predictor = _Predictor.from_object(obj)
++    else:
++        raise ValueError("Unsupported model file. Use .pkl, .pickle, .joblib or .onnx.")
++    return predictor, (time.perf_counter() - started) * 1000
++
++
++def _infer_task(predictor: _Predictor, y: pd.Series | None) -> str:
++    if y is None:
++        return "clustering"
++    if predictor.hint in ("classification", "regression"):
++        return predictor.hint
++    if predictor.hint == "clustering":
++        return "clustering"
++    if pd.api.types.is_numeric_dtype(y):
++        unique = y.nunique(dropna=True)
++        if pd.api.types.is_float_dtype(y) and not (y.dropna() == y.dropna().round()).all():
++            return "regression"
++        if unique > 20 and unique / max(len(y), 1) > 0.2:
++            return "regression"
++    return "classification"
++
++
++def _profile(predictor: _Predictor, X: pd.DataFrame, size_bytes: int, load_ms: float) -> tuple[dict, np.ndarray]:
++    """Predict the whole dataset once for the metrics and time it, then time single rows."""
++    if predictor.static_labels is not None:
++        # Models like DBSCAN only expose labels_ for the data they were fitted on, so there is
++        # nothing to time. Size and load time are still real.
++        perf = {
++            "latency_ms_mean": None, "latency_ms_p50": None, "latency_ms_p95": None, "latency_ms_p99": None,
++            "latency_rows_sampled": 0, "throughput_rows_per_s": None, "rows_scored": len(X),
++            "inference_time_total_ms": None, "memory_peak_mb": None, "process_rss_mb": None,
++            "model_size_mb": size_bytes / (1024 * 1024), "load_time_ms": load_ms,
++        }
++        return perf, predictor.predict(X)
++    predictor.predict(X.head(min(len(X), 8)))  # warm-up (lazy imports, thread pools)
++    tracemalloc.start()
++    started = time.perf_counter()
++    preds = predictor.predict(X)
++    total_s = time.perf_counter() - started
++    _, peak = tracemalloc.get_traced_memory()
++    tracemalloc.stop()
++
++    latencies: list[float] = []
++    budget_start = time.perf_counter()
++    step = max(1, len(X) // LATENCY_SAMPLES)
++    for i in range(0, len(X), step):
++        t0 = time.perf_counter()
++        predictor.predict(X.iloc[[i]])
++        latencies.append((time.perf_counter() - t0) * 1000)
++        if len(latencies) >= LATENCY_SAMPLES or time.perf_counter() - budget_start > LATENCY_BUDGET_S:
++            break
++
++    rss = None
++    try:
++        import psutil
++
++        rss = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
++    except Exception:  # noqa: BLE001 - psutil is optional
++        pass
++
++    lat = np.asarray(latencies)
++    perf = {
++        "latency_ms_mean": float(lat.mean()),
++        "latency_ms_p50": float(np.percentile(lat, 50)),
++        "latency_ms_p95": float(np.percentile(lat, 95)),
++        "latency_ms_p99": float(np.percentile(lat, 99)),
++        "latency_rows_sampled": len(latencies),
++        "throughput_rows_per_s": len(X) / total_s if total_s > 0 else None,
++        "rows_scored": len(X),
++        "inference_time_total_ms": total_s * 1000,
++        "memory_peak_mb": peak / (1024 * 1024),
++        "process_rss_mb": rss,
++        "model_size_mb": size_bytes / (1024 * 1024),
++        "load_time_ms": load_ms,
++    }
++    return perf, preds
++
++
++def _score_fn(task: str):
++    if task == "classification":
++        return lambda yt, yp: float(np.mean(np.asarray(yt) == np.asarray(yp)))
++    return lambda yt, yp: float(1 - np.sum((yt - yp) ** 2) / max(np.sum((yt - np.mean(yt)) ** 2), 1e-12))
++
++
++def _feature_importance(predictor: _Predictor, X: pd.DataFrame, y: np.ndarray | None, task: str, rng: np.random.Generator) -> dict | None:
++    names = [str(c) for c in X.columns]
++    if task == "clustering":
++        return None
++    final = predictor.model
++    if predictor.kind == "sklearn" and hasattr(final, "steps"):
++        final = final.steps[-1][1]
++
++    values, method = None, None
++    if predictor.kind == "sklearn":
++        fi = getattr(final, "feature_importances_", None)
++        if fi is not None and len(fi) == len(names):
++            values, method = np.asarray(fi, dtype=float), "model feature_importances_"
++        else:
++            coef = getattr(final, "coef_", None)
++            if coef is not None:
++                coef = np.abs(np.asarray(coef, dtype=float))
++                coef = coef.mean(axis=0) if coef.ndim > 1 else coef
++                if len(coef) == len(names):
++                    values, method = coef, "absolute coefficients"
++
++    if values is None:
++        if y is None:
++            return None
++        n = len(X)
++        rows = np.sort(rng.choice(n, min(n, IMPORTANCE_ROWS), replace=False))
++        Xs, ys = X.iloc[rows].reset_index(drop=True), np.asarray(y)[rows]
++        score = _score_fn(task)
++
++        def predict_aligned(frame: pd.DataFrame) -> np.ndarray:
++            out = predictor.predict(frame)
++            return out.astype(float) if task == "regression" else out
++
++        base = score(ys, predict_aligned(Xs))
++        scores = []
++        cols = list(Xs.columns)[:IMPORTANCE_FEATURES]
++        for col in cols:
++            drops = []
++            for _ in range(2):
++                shuffled = Xs.copy()
++                shuffled[col] = rng.permutation(shuffled[col].to_numpy())
++                drops.append(base - score(ys, predict_aligned(shuffled)))
++            scores.append(max(0.0, float(np.mean(drops))))
++        values = np.asarray(scores)
++        names = [str(c) for c in cols]
++        method = "permutation (drop in score when a column is shuffled)"
++
++    total = float(values.sum())
++    if total <= 0:
++        return {"method": method, "items": [{"feature": n, "importance": 0.0} for n in names]}
++    items = sorted(({"feature": n, "importance": float(v / total)} for n, v in zip(names, values)), key=lambda it: -it["importance"])
++    return {"method": method, "items": items}
++
++
++def evaluate_model_file(
++    model_name: str,
++    model_bytes: bytes,
++    data_name: str,
++    data_bytes: bytes,
++    target: str | None,
++    task: str,
++) -> dict:
++    task = (task or "auto").lower()
++    if task not in TASKS | {"auto"}:
++        raise ValueError("Task must be auto, classification, regression or clustering.")
++    target = (target or "").strip() or None
++
++    df = _read_table(data_name, data_bytes)
++    if target and target not in df.columns:
++        raise ValueError(f"Target column '{target}' is not in the dataset. Columns: {', '.join(map(str, df.columns[:12]))}.")
++    predictor, load_ms = _load_model(model_name, model_bytes)
++
++    y_series = df[target] if target else None
++    if task == "auto":
++        task = _infer_task(predictor, y_series)
++    if task in ("classification", "regression") and y_series is None:
++        raise ValueError(f"{task.capitalize()} needs a target column with the true values. Pick one, or choose Clustering.")
++
++    X = predictor.prepare(df, target)
++    if X.isna().any().any():
++        raise ValueError("The feature columns contain missing values. Clean them or use a pipeline that imputes them.")
++    rng = np.random.default_rng(42)
++
++    perf, preds = _profile(predictor, X, len(model_bytes), load_ms)
++    result: dict[str, Any] = {"task": task, "n_samples": int(len(df)), "n_features": int(X.shape[1])}
++
++    y_for_importance = None
++    if task == "classification":
++        y_true = _native(y_series.tolist())
++        proba = predictor.predict_proba(X)
++        result["classification"] = _classification_block(y_true, _native(preds.tolist()), proba=proba, classes=predictor.classes)
++        y_for_importance = np.asarray([_label_key(v) for v in y_true], dtype=object)
++    elif task == "regression":
++        try:
++            yt = pd.to_numeric(y_series, errors="raise").to_numpy(dtype=float)
++            yp = np.asarray(preds, dtype=float)
++        except (TypeError, ValueError) as exc:
++            raise ValueError("Regression needs a numeric target column and numeric predictions.") from exc
++        result["regression"] = _regression_block(yt, yp, rng)
++        y_for_importance = yt
++    else:
++        for col in X.columns:
++            if not pd.api.types.is_numeric_dtype(X[col]):
++                raise ValueError(f"Clustering metrics need numeric features, but column '{col}' is not numeric.")
++        result["clustering"] = _clustering_block(X.to_numpy(dtype=float), preds, y_series.tolist() if y_series is not None else None, rng)
++
++    result["performance"] = perf
++    if task != "clustering":
++        try:
++            if task == "classification":
++                # Permutation scoring compares predictions to labels, so labels must match prediction types.
++                wrapped = _LabelAligned(predictor)
++                result["feature_importance"] = _feature_importance(wrapped, X, y_for_importance, task, rng)
++            else:
++                result["feature_importance"] = _feature_importance(predictor, X, y_for_importance, task, rng)
++        except Exception:  # noqa: BLE001 - importance is a bonus; never fail the evaluation over it
++            result["feature_importance"] = None
++    return clean(result)
++
++
++def _label_key(v: Any) -> str:
++    """Canonical string form so 1, 1.0, np.int64(1) and "1" compare equal."""
++    if isinstance(v, np.generic):
++        v = v.item()
++    if isinstance(v, bool):
++        v = int(v)
++    if isinstance(v, float) and v.is_integer():
++        v = int(v)
++    return str(v)
++
++
++class _LabelAligned:
++    """Makes predictions comparable to string-normalised labels for permutation importance."""
++
++    def __init__(self, inner: _Predictor):
++        self._inner = inner
++        self.kind = inner.kind
++        self.model = inner.model
++
++    def predict(self, X: pd.DataFrame) -> np.ndarray:
++        out = self._inner.predict(X)
++        return np.asarray([_label_key(v) for v in out], dtype=object)
+diff --git a/app/services/workspace_service.py b/app/services/workspace_service.py
+new file mode 100644
+index 0000000..de8902b
+--- /dev/null
++++ b/app/services/workspace_service.py
+@@ -0,0 +1,99 @@
++"""Saved runs, prompt library, arena votes and workspace preferences."""
++from __future__ import annotations
++
++from sqlalchemy.orm import Session
++
++from app.models.experiment import Experiment
++from app.models.workspace import ArenaVote, Preference, PromptSet, Run
++
++PROMPT_CATEGORIES = {"quality", "reasoning", "hallucination", "rag", "safety", "custom"}
++PREF_KEY = "workspace"
++DEFAULT_PREFS = {"max_tokens": 512, "concurrency": 4, "system_prompt": ""}
++
++
++# ---- runs -----------------------------------------------------------------
++def save_run(db: Session, kind: str, title: str, score: float | None, payload: dict) -> dict:
++    row = Run(kind=kind, title=title, score=score, payload=payload)
++    db.add(row)
++    db.commit()
++    db.refresh(row)
++    return row.summary()
++
++
++def list_runs(db: Session, kind: str | None = None, limit: int = 200) -> list[dict]:
++    query = db.query(Run)
++    if kind:
++        query = query.filter(Run.kind == kind)
++    return [r.summary() for r in query.order_by(Run.created_at.desc()).limit(limit).all()]
++
++
++def get_run(db: Session, run_id: str) -> Run | None:
++    return db.query(Run).filter(Run.id == run_id).first()
++
++
++def delete_run(db: Session, run_id: str) -> bool:
++    row = get_run(db, run_id)
++    if row is None:
++        return False
++    # Also drop the experiment rows this run created so History and Experiments stay in step.
++    payload = row.payload if isinstance(row.payload, dict) else {}
++    experiment_ids = [i for i in (payload.get("run_ids") or []) if isinstance(i, str)]
++    if isinstance(payload.get("experiment_id"), str):
++        experiment_ids.append(payload["experiment_id"])
++    if experiment_ids:
++        db.query(Experiment).filter(Experiment.id.in_(experiment_ids)).delete(synchronize_session=False)
++    db.delete(row)
++    db.commit()
++    return True
++
++
++# ---- prompt library ---------------------------------------------------------
++def list_prompt_sets(db: Session) -> list[dict]:
++    return [p.to_dict() for p in db.query(PromptSet).order_by(PromptSet.created_at.desc()).all()]
++
++
++def create_prompt_set(db: Session, name: str, category: str, body: str) -> dict:
++    name, body = name.strip(), body.strip()
++    if not name or not body:
++        raise ValueError("A prompt suite needs a name and at least one prompt.")
++    if category not in PROMPT_CATEGORIES:
++        raise ValueError(f"Category must be one of: {', '.join(sorted(PROMPT_CATEGORIES))}.")
++    row = PromptSet(name=name, category=category, body=body)
++    db.add(row)
++    db.commit()
++    db.refresh(row)
++    return row.to_dict()
++
++
++def delete_prompt_set(db: Session, set_id: str) -> bool:
++    row = db.query(PromptSet).filter(PromptSet.id == set_id).first()
++    if row is None:
++        return False
++    db.delete(row)
++    db.commit()
++    return True
++
++
++# ---- arena votes --------------------------------------------------------------
++def save_vote(db: Session, winner: str, prompt: str, model_a: str, model_b: str) -> dict:
++    row = ArenaVote(winner=winner, prompt=prompt, model_a=model_a, model_b=model_b)
++    db.add(row)
++    db.commit()
++    db.refresh(row)
++    return row.to_dict()
++
++
++# ---- preferences ------------------------------------------------------------------
++def get_preferences(db: Session) -> dict:
++    row = db.query(Preference).filter(Preference.key == PREF_KEY).first()
++    return {**DEFAULT_PREFS, **(row.value if row and isinstance(row.value, dict) else {})}
++
++
++def save_preferences(db: Session, prefs: dict) -> dict:
++    row = db.query(Preference).filter(Preference.key == PREF_KEY).first()
++    if row is None:
++        db.add(Preference(key=PREF_KEY, value=prefs))
++    else:
++        row.value = prefs
++    db.commit()
++    return get_preferences(db)
+diff --git a/frontend/index.html b/frontend/index.html
+index 3dcdb2f..91e0c19 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -916,7 +916,7 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+       <div class="sb-recent-wrap">
+         <div class="sb-group-label">Recent runs</div>
+         <div class="sb-recent" id="sbRecentList">
+-          <div class="sb-recent-empty">No runs in this session</div>
++          <div class="sb-recent-empty">No saved runs yet</div>
+         </div>
+       </div>
+     </div>
+@@ -1091,15 +1091,15 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+   <div id="lResults" class="results llm-canvas-space"></div>
+ </section>
+ 
+-<!-- ============================ MODEL ARENA (FRONTEND + HOOK) ============================ -->
++<!-- ============================ MODEL ARENA ============================ -->
+ <section id="mode-arena" hidden>
+   <div class="lead"><h1>Model Arena</h1>
+     <p class="muted">Compare two models side by side on a single prompt, inspect latency and output quality, and record your preference.</p></div>
+ 
+   <div class="stack">
+     <div class="hook-banner">
+-      <span>Frontend ready — connect your comparison endpoint in <code>BackendHooks.comparePrompt</code> &amp; <code>BackendHooks.voteArena</code> when ready.</span>
+-      <span class="chip">Backend hook ready</span>
++      <span>Both models answer the same prompt at the same time. Keys saved in Settings are used automatically; votes are stored on the backend.</span>
++      <span class="chip">Live</span>
+     </div>
+ 
+     <div class="card stack">
+@@ -1110,6 +1110,7 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+             <label class="f">Provider<select id="arenaProvA"></select></label>
+             <label class="f">Model<input type="text" id="arenaModelA" placeholder="e.g. gpt-4o-mini" /></label>
+           </div>
++          <input type="url" id="arenaBaseA" hidden placeholder="Base URL (e.g. https://your-endpoint/v1)" aria-label="Model A base URL" />
+           <div class="arena-out" id="arenaOutA"><span class="muted">Response from Model A will appear here.</span></div>
+         </div>
+         <div class="arena-pane">
+@@ -1118,6 +1119,7 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+             <label class="f">Provider<select id="arenaProvB"></select></label>
+             <label class="f">Model<input type="text" id="arenaModelB" placeholder="e.g. gemini-2.5-flash" /></label>
+           </div>
++          <input type="url" id="arenaBaseB" hidden placeholder="Base URL (e.g. https://your-endpoint/v1)" aria-label="Model B base URL" />
+           <div class="arena-out" id="arenaOutB"><span class="muted">Response from Model B will appear here.</span></div>
+         </div>
+       </div>
+@@ -1142,14 +1144,14 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+   </div>
+ </section>
+ 
+-<!-- ============================ PROMPT LIBRARY (FRONTEND + HOOK) ============================ -->
++<!-- ============================ PROMPT LIBRARY ============================ -->
+ <section id="mode-prompts" hidden>
+   <div class="lead"><h1>Prompt Library</h1>
+     <p class="muted">Organize reusable prompt suites and load them directly into LLM evaluation with one click.</p></div>
+ 
+   <div class="stack">
+     <div class="hook-banner">
+-      <span>Frontend ready — connect persistence in <code>BackendHooks.listPromptSets</code>, <code>savePromptSet</code> &amp; <code>deletePromptSet</code>.</span>
++      <span>Suites are saved on your backend, so they survive restarts and work from any browser.</span>
+       <button class="btn small" type="button" id="promptSyncBtn">Sync from backend</button>
+     </div>
+ 
+@@ -1183,14 +1185,14 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+   </div>
+ </section>
+ 
+-<!-- ============================ RUN HISTORY (FRONTEND + HOOK) ============================ -->
++<!-- ============================ RUN HISTORY ============================ -->
+ <section id="mode-history" hidden>
+   <div class="lead"><h1>Run History</h1>
+-    <p class="muted">Review completed Traditional ML and LLM evaluations from this session or sync stored runs from your backend.</p></div>
++    <p class="muted">Every completed Traditional ML and LLM evaluation is saved on your backend. Re-open or remove runs here.</p></div>
+ 
+   <div class="stack">
+     <div class="hook-banner">
+-      <span>Frontend ready — connect stored history in <code>BackendHooks.listRuns</code> &amp; <code>BackendHooks.deleteRun</code>.</span>
++      <span>Runs are stored on the backend and listed newest first.</span>
+       <button class="btn small" type="button" id="histSyncBtn">Sync from backend</button>
+     </div>
+ 
+@@ -1208,7 +1210,7 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+   </div>
+ </section>
+ 
+-<!-- ============================ API KEYS & SETTINGS (FRONTEND + HOOK) ============================ -->
++<!-- ============================ API KEYS & SETTINGS ============================ -->
+ <section id="mode-settings" hidden>
+   <div class="lead"><h1>API Keys &amp; Settings</h1>
+     <p class="muted">Manage your backend connection, provider keys, and default evaluation preferences.</p></div>
+@@ -1225,14 +1227,14 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
+ 
+     <div class="card stack">
+       <div class="row" style="justify-content:space-between">
+-        <div><h2>Provider API keys</h2><p class="muted small">Saving uses <code>/api/v1/settings/api-keys</code>. Removal calls <code>BackendHooks.deleteApiKey</code>.</p></div>
++        <div><h2>Provider API keys</h2><p class="muted small">Keys are encrypted on the server. Saving and removal use <code>/api/v1/settings/api-keys</code>.</p></div>
+       </div>
+       <div id="providerSettingsGrid" class="provider-grid"></div>
+     </div>
+ 
+     <div class="card stack">
+       <h2>Default evaluation preferences</h2>
+-      <p class="muted small">Applied immediately to LLM evaluation controls. Connect <code>BackendHooks.saveWorkspaceSettings</code> to persist server-side.</p>
++      <p class="muted small">Applied immediately to the LLM evaluation controls and saved on the server, so they come back next time.</p>
+       <div class="grid2">
+         <label class="f">Default max output tokens<input type="number" id="setMaxTok" value="512" min="16" max="4096" /></label>
+         <label class="f">Default parallel requests<input type="number" id="setConc" value="4" min="1" max="8" /></label>
+@@ -1262,6 +1264,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const num = (v, d = 3) => v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d);
+ const pct = v => v == null ? '—' : (v * 100).toFixed(0) + '%';
++const withUnit = (v, unit, d = 1) => v == null ? '—' : num(v, d) + ' ' + unit;
+ const cssv = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+ const store = {
+   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+@@ -1412,8 +1415,8 @@ function setMode(mode) {
+   document.title = 'OpenEval · ' + VIEW_TITLES[mode];
+   try { history.replaceState(null, '', '#' + mode); } catch { }
+   if (mode === 'settings') renderSettingsView();
+-  if (mode === 'history') renderHistory();
+-  if (mode === 'prompts') renderPromptLibrary();
++  if (mode === 'history') { renderHistory(); syncRuns(); }
++  if (mode === 'prompts') { renderPromptLibrary(); syncPrompts(); }
+   closeMobileSidebar();
+   CHARTS.forEach(id => { const el = document.getElementById(id); if (el && el.offsetParent) Plotly.Plots.resize(el); });
+ }
+@@ -1560,10 +1563,10 @@ function renderTraditional(res) {
+       c ? 'Average of accuracy, macro F1' + (c.roc_auc != null ? ' and ROC-AUC.' : '.') : r ? 'R² score, clipped to 0–100.' : 'Silhouette rescaled to 0–100.'}</p></div></div>
+     <div class="card"><h2 style="margin-bottom:14px">Metric-wise results</h2><div class="metrics">${cards}</div></div>${tables}`;
+   if (perf) html += `<div class="card"><h2 style="margin-bottom:14px">Model performance</h2><div class="metrics">
+-    ${metricCard('Prediction latency', num(perf.latency_ms_mean, 2) + ' ms', 'p50 ' + num(perf.latency_ms_p50, 2) + ' · p95 ' + num(perf.latency_ms_p95, 2) + ' · p99 ' + num(perf.latency_ms_p99, 2))}
+-    ${metricCard('Throughput', Math.round(perf.throughput_rows_per_s || 0).toLocaleString() + ' rows/s', 'batch of ' + perf.rows_scored)}
+-    ${metricCard('Inference time', num(perf.inference_time_total_ms, 1) + ' ms', 'whole dataset')}
+-    ${metricCard('Memory usage', num(perf.memory_peak_mb, 1) + ' MB', 'peak while predicting' + (perf.process_rss_mb ? ' · process ' + Math.round(perf.process_rss_mb) + ' MB' : ''))}
++    ${metricCard('Prediction latency', withUnit(perf.latency_ms_mean, 'ms', 2), perf.latency_ms_mean == null ? 'this model cannot score new rows' : 'p50 ' + num(perf.latency_ms_p50, 2) + ' · p95 ' + num(perf.latency_ms_p95, 2) + ' · p99 ' + num(perf.latency_ms_p99, 2))}
++    ${metricCard('Throughput', perf.throughput_rows_per_s == null ? '—' : Math.round(perf.throughput_rows_per_s).toLocaleString() + ' rows/s', 'batch of ' + perf.rows_scored)}
++    ${metricCard('Inference time', withUnit(perf.inference_time_total_ms, 'ms', 1), 'whole dataset')}
++    ${metricCard('Memory usage', withUnit(perf.memory_peak_mb, 'MB', 1), 'peak while predicting' + (perf.process_rss_mb ? ' · process ' + Math.round(perf.process_rss_mb) + ' MB' : ''))}
+     ${metricCard('Model size', num(perf.model_size_mb, 2) + ' MB', 'load ' + num(perf.load_time_ms, 0) + ' ms')}</div></div>`;
+   html += '<div class="charts">';
+   if (c) { html += chartCard('chCM', 'Confusion matrix', 'Rows are actual, columns are predicted.'); if (c.roc_curve) html += chartCard('chROC', 'ROC curve', 'AUC ' + num(c.roc_auc)); }
+@@ -1938,6 +1941,7 @@ async function init() {
+   renderModels();
+   [...L.models, L.judge].forEach(m => loadModels(m, true));
+   updateSummary();
++  loadPrefs(); syncRuns(); syncPrompts();
+ }
+ function currentTheme() {
+   const t = document.documentElement.dataset.theme;
+@@ -1970,55 +1974,23 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+   if (!document.documentElement.dataset.theme) applyTheme();
+ });
+ /* =====================================================================
+-   BACKEND HOOKS — Leave empty / plug in your backend endpoints later
++   BACKEND CLIENT: every call below hits a real OpenEval endpoint
+    ===================================================================== */
+-const BackendHooks = {
+-  // Connect your run history backend here later (e.g. GET /api/v1/runs)
+-  async listRuns() {
+-    // Example: return await api('/api/v1/runs');
+-    return { stub: true, endpoint: 'GET /api/v1/runs', items: [] };
+-  },
+-  // Connect run deletion here later (e.g. DELETE /api/v1/runs/:id)
+-  async deleteRun(runId) {
+-    // Example: return await api('/api/v1/runs/' + encodeURIComponent(runId), { method: 'DELETE' });
+-    return { stub: true, endpoint: 'DELETE /api/v1/runs/' + runId };
+-  },
+-  // Connect prompt library list here later (e.g. GET /api/v1/prompts)
+-  async listPromptSets() {
+-    // Example: return await api('/api/v1/prompts');
+-    return { stub: true, endpoint: 'GET /api/v1/prompts', items: [] };
+-  },
+-  // Connect prompt library save here later (e.g. POST /api/v1/prompts)
+-  async savePromptSet(promptSet) {
+-    // Example: return await api('/api/v1/prompts', { method: 'POST', json: promptSet });
+-    return { stub: true, endpoint: 'POST /api/v1/prompts', item: promptSet };
+-  },
+-  // Connect prompt library delete here later (e.g. DELETE /api/v1/prompts/:id)
+-  async deletePromptSet(setId) {
+-    // Example: return await api('/api/v1/prompts/' + encodeURIComponent(setId), { method: 'DELETE' });
+-    return { stub: true, endpoint: 'DELETE /api/v1/prompts/' + setId };
+-  },
+-  // Connect side-by-side Model Arena execution here later (e.g. POST /api/v1/llm/compare)
+-  async comparePrompt(payload) {
+-    // Example: return await api('/api/v1/llm/compare', { method: 'POST', json: payload });
+-    return { stub: true, endpoint: 'POST /api/v1/llm/compare', payload };
+-  },
+-  // Connect Model Arena voting here later (e.g. POST /api/v1/llm/compare/vote)
+-  async voteArena(votePayload) {
+-    // Example: return await api('/api/v1/llm/compare/vote', { method: 'POST', json: votePayload });
+-    return { stub: true, endpoint: 'POST /api/v1/llm/compare/vote', votePayload };
+-  },
+-  // Connect API key removal here later (e.g. DELETE /api/v1/settings/api-keys/:provider)
+-  async deleteApiKey(provider) {
+-    // Example: return await api('/api/v1/settings/api-keys/' + encodeURIComponent(provider), { method: 'DELETE' });
+-    return { stub: true, endpoint: 'DELETE /api/v1/settings/api-keys/' + provider };
+-  },
+-  // Connect workspace preferences persistence here later (e.g. PUT /api/v1/settings/preferences)
+-  async saveWorkspaceSettings(prefs) {
+-    // Example: return await api('/api/v1/settings/preferences', { method: 'PUT', json: prefs });
+-    return { stub: true, endpoint: 'PUT /api/v1/settings/preferences', prefs };
+-  }
++const enc = encodeURIComponent;
++const Backend = {
++  listRuns: () => api('/api/v1/runs'),
++  getRun: id => api('/api/v1/runs/' + enc(id)),
++  deleteRun: id => api('/api/v1/runs/' + enc(id), { method: 'DELETE' }),
++  listPromptSets: () => api('/api/v1/prompts'),
++  savePromptSet: suite => api('/api/v1/prompts', { method: 'POST', json: suite }),
++  deletePromptSet: id => api('/api/v1/prompts/' + enc(id), { method: 'DELETE' }),
++  comparePrompt: payload => api('/api/v1/llm/compare', { method: 'POST', json: payload }),
++  voteArena: vote => api('/api/v1/llm/compare/vote', { method: 'POST', json: vote }),
++  deleteApiKey: provider => api('/api/v1/settings/api-keys/' + enc(provider), { method: 'DELETE' }),
++  getPreferences: () => api('/api/v1/settings/preferences'),
++  savePreferences: prefs => api('/api/v1/settings/preferences', { method: 'PUT', json: prefs })
+ };
++const isGone = err => /not found|no saved key/i.test(err.message);
+ 
+ /* ===================== SIDEBAR CONTROLS ===================== */
+ function closeMobileSidebar() {
+@@ -2048,23 +2020,35 @@ $('#sbNewEval').addEventListener('click', () => {
+ /* ===================== RUN HISTORY (FRONTEND STATE + HOOKS) ===================== */
+ const Workspace = { runs: [], promptSets: [], histFilter: 'all', arenaVote: null };
+ 
++const fmtWhen = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
++const runFromSummary = x => ({ id: x.id, kind: x.kind, title: x.title, score: x.score, createdAt: fmtWhen(x.created_at), payload: null });
+ function recordRun(kind, payload) {
+-  const id = 'run-' + Date.now();
+-  const title = kind === 'traditional'
+-    ? ((payload.task || 'ML') + ' · ' + (payload.n_samples || 0) + ' samples')
+-    : ((payload.results || []).map(r => r.model).join(' vs ') || 'LLM run');
+-  const score = kind === 'traditional'
+-    ? overall(payload)
+-    : ((payload.results && payload.results[0]) ? payload.results[0].overall : null);
+-  Workspace.runs.unshift({ id, kind, title, score, createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), payload });
++  // The backend already saved this run and returned its summary as payload.run.
++  const sum = payload && payload.run;
++  const entry = sum ? { ...runFromSummary(sum), payload } : {
++    id: 'local-' + Date.now(), kind, payload, createdAt: fmtWhen(new Date()),
++    title: kind === 'traditional' ? ((payload.task || 'ML') + ' · ' + (payload.n_samples || 0) + ' samples') : ((payload.results || []).map(r => r.model).join(' vs ') || 'LLM run'),
++    score: kind === 'traditional' ? overall(payload) : ((payload.results && payload.results[0]) ? payload.results[0].overall : null)
++  };
++  Workspace.runs = [entry, ...Workspace.runs.filter(r => r.id !== entry.id)];
+   renderRecentSidebar();
+   if (document.body.dataset.view === 'history') renderHistory();
+ }
++async function syncRuns(announce = false) {
++  try {
++    const res = await Backend.listRuns();
++    const loaded = new Map(Workspace.runs.map(r => [r.id, r.payload]));
++    Workspace.runs = res.items.map(x => ({ ...runFromSummary(x), payload: loaded.get(x.id) || null }));
++    renderRecentSidebar();
++    if (document.body.dataset.view === 'history') renderHistory();
++    if (announce) toast('History synced');
++  } catch (err) { if (announce) toast(err.message); }
++}
+ function renderRecentSidebar() {
+   $('#sbHistoryCount').textContent = String(Workspace.runs.length);
+   const host = $('#sbRecentList');
+   if (!Workspace.runs.length) {
+-    host.innerHTML = '<div class="sb-recent-empty">No runs in this session</div>';
++    host.innerHTML = '<div class="sb-recent-empty">No saved runs yet</div>';
+     return;
+   }
+   host.innerHTML = Workspace.runs.slice(0, 6).map(r =>
+@@ -2077,8 +2061,12 @@ $('#sbRecentList').addEventListener('click', e => {
+   const b = e.target.closest('[data-open-run]'); if (!b) return;
+   openStoredRun(b.dataset.openRun);
+ });
+-function openStoredRun(id) {
++async function openStoredRun(id) {
+   const r = Workspace.runs.find(x => x.id === id); if (!r) return;
++  if (!r.payload) {
++    try { r.payload = (await Backend.getRun(id)).payload; }
++    catch (err) { return toast(err.message); }
++  }
+   if (r.kind === 'traditional') { T.result = r.payload; setMode('traditional'); renderTraditional(r.payload); }
+   else { L.result = r.payload; setMode('llm'); renderLLM(r.payload); }
+ }
+@@ -2090,7 +2078,7 @@ function renderHistory() {
+   );
+   const host = $('#histHost');
+   if (!list.length) {
+-    host.innerHTML = `<div class="empty-state"><b>No evaluation runs yet</b><span class="small">Completed Traditional ML and LLM runs appear here automatically, or click Sync from backend once connected.</span></div>`;
++    host.innerHTML = `<div class="empty-state"><b>No evaluation runs yet</b><span class="small">Completed Traditional ML and LLM runs appear here automatically.</span></div>`;
+     return;
+   }
+   host.innerHTML = `<div class="scroll"><table><thead><tr><th>Evaluation</th><th>Type</th><th class="num">Score</th><th class="num">Time</th><th class="num">Actions</th></tr></thead><tbody>` +
+@@ -2114,18 +2102,17 @@ $('#histHost').addEventListener('click', async e => {
+   const del = e.target.closest('[data-hdel]');
+   if (del) {
+     const id = del.dataset.hdel;
+-    await BackendHooks.deleteRun(id);
++    if (!id.startsWith('local-')) {
++      try { await Backend.deleteRun(id); }
++      catch (err) { if (!isGone(err)) return toast(err.message); }
++    }
+     Workspace.runs = Workspace.runs.filter(x => x.id !== id);
+     renderRecentSidebar();
+     renderHistory();
+     toast('Run removed');
+   }
+ });
+-$('#histSyncBtn').addEventListener('click', async () => {
+-  const res = await BackendHooks.listRuns();
+-  if (res && res.stub) return toast('Connect BackendHooks.listRuns (' + res.endpoint + ') to sync');
+-  if (res && Array.isArray(res.items)) { Workspace.runs = res.items; renderRecentSidebar(); renderHistory(); toast('History synced'); }
+-});
++$('#histSyncBtn').addEventListener('click', () => syncRuns(true));
+ 
+ /* ===================== PROMPT LIBRARY (FRONTEND STATE + HOOKS) ===================== */
+ function renderPromptLibrary() {
+@@ -2134,7 +2121,7 @@ function renderPromptLibrary() {
+   const items = Workspace.promptSets.filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q));
+   const grid = $('#plGrid');
+   if (!items.length) {
+-    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><b>No saved prompt suites</b><span class="small">Create a suite above to reuse prompts across LLM evaluations, or connect BackendHooks.listPromptSets.</span></div>`;
++    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><b>No saved prompt suites</b><span class="small">Create a suite above to reuse prompts across LLM evaluations.</span></div>`;
+     return;
+   }
+   grid.innerHTML = items.map(s => {
+@@ -2153,13 +2140,21 @@ function renderPromptLibrary() {
+ $('#plSaveBtn').addEventListener('click', async () => {
+   const name = $('#plName').value.trim(), body = $('#plBody').value.trim(), category = $('#plCat').value;
+   if (!name || !body) return toast('Enter a suite name and at least one prompt');
+-  const suite = { id: 'ps-' + Date.now(), name, category, body };
+-  const res = await BackendHooks.savePromptSet(suite);
+-  Workspace.promptSets.unshift((res && res.item) || suite);
+-  $('#plName').value = ''; $('#plBody').value = '';
+-  renderPromptLibrary();
+-  toast(res && res.stub ? 'Saved locally (connect BackendHooks.savePromptSet to persist)' : 'Prompt suite saved');
++  try {
++    const res = await Backend.savePromptSet({ name, category, body });
++    Workspace.promptSets.unshift(res.item);
++    $('#plName').value = ''; $('#plBody').value = '';
++    renderPromptLibrary();
++    toast('Prompt suite saved');
++  } catch (err) { toast(err.message); }
+ });
++async function syncPrompts(announce = false) {
++  try {
++    Workspace.promptSets = (await Backend.listPromptSets()).items;
++    renderPromptLibrary();
++    if (announce) toast('Prompt library synced');
++  } catch (err) { if (announce) toast(err.message); }
++}
+ $('#plSearch').addEventListener('input', renderPromptLibrary);
+ $('#plGrid').addEventListener('click', async e => {
+   const use = e.target.closest('[data-pl-use]');
+@@ -2174,17 +2169,14 @@ $('#plGrid').addEventListener('click', async e => {
+   const del = e.target.closest('[data-pl-del]');
+   if (del) {
+     const id = del.dataset.plDel;
+-    await BackendHooks.deletePromptSet(id);
++    try { await Backend.deletePromptSet(id); }
++    catch (err) { if (!isGone(err)) return toast(err.message); }
+     Workspace.promptSets = Workspace.promptSets.filter(x => x.id !== id);
+     renderPromptLibrary();
+     toast('Prompt suite removed');
+   }
+ });
+-$('#promptSyncBtn').addEventListener('click', async () => {
+-  const res = await BackendHooks.listPromptSets();
+-  if (res && res.stub) return toast('Connect BackendHooks.listPromptSets (' + res.endpoint + ') to sync');
+-  if (res && Array.isArray(res.items)) { Workspace.promptSets = res.items; renderPromptLibrary(); toast('Prompt library synced'); }
+-});
++$('#promptSyncBtn').addEventListener('click', () => syncPrompts(true));
+ 
+ /* ===================== MODEL ARENA (FRONTEND + HOOKS) ===================== */
+ function initArenaSelects() {
+@@ -2194,29 +2186,51 @@ function initArenaSelects() {
+   $('#arenaProvA').value = 'openai';
+   $('#arenaProvB').value = 'gemini';
+ }
++function arenaSpec(side) {
++  const provider = $('#arenaProv' + side).value;
++  const model = $('#arenaModel' + side).value.trim() || PROVIDERS[provider].hint[0] || '';
++  const spec = { provider, model };
++  if (provider === 'custom') spec.base_url = $('#arenaBase' + side).value.trim();
++  return spec;
++}
++function toggleArenaBase() {
++  ['A', 'B'].forEach(side => { $('#arenaBase' + side).hidden = $('#arenaProv' + side).value !== 'custom'; });
++}
++['A', 'B'].forEach(side => $('#arenaProv' + side).addEventListener('change', toggleArenaBase));
++toggleArenaBase();
++
++let arenaLast = null;
++function showArenaSide(side, x) {
++  const out = $('#arenaOut' + side), meta = $('#arenaMeta' + side);
++  if (x.error) {
++    out.innerHTML = '<div class="note err">' + esc(x.error) + '</div>';
++    meta.textContent = 'Failed';
++  } else {
++    out.textContent = x.response || '';
++    meta.textContent = fmtS(x.latency_s) + ' · ' + x.out_tokens + ' tokens';
++  }
++}
+ $('#arenaRun').addEventListener('click', async () => {
+   const prompt = $('#arenaPrompt').value.trim();
+-  const modelA = $('#arenaModelA').value.trim(), modelB = $('#arenaModelB').value.trim();
+   if (!prompt) return toast('Enter a prompt to compare');
+-  const payload = {
+-    prompt,
+-    model_a: { provider: $('#arenaProvA').value, model: modelA || PROVIDERS[$('#arenaProvA').value].hint[0] || '' },
+-    model_b: { provider: $('#arenaProvB').value, model: modelB || PROVIDERS[$('#arenaProvB').value].hint[0] || '' }
+-  };
+-  const notice = $('#arenaNotice');
+-  const res = await BackendHooks.comparePrompt(payload);
+-  if (res && res.stub) {
+-    notice.hidden = false;
+-    notice.textContent = 'Backend hook not connected yet: implement BackendHooks.comparePrompt (' + res.endpoint + ') to stream or fetch side-by-side responses.';
+-    $('#arenaMetaA').textContent = 'Awaiting backend';
+-    $('#arenaMetaB').textContent = 'Awaiting backend';
+-    return;
+-  }
+-  notice.hidden = true;
+-  if (res && res.a) { $('#arenaOutA').textContent = res.a.response || ''; $('#arenaMetaA').textContent = fmtS(res.a.latency_s); }
+-  if (res && res.b) { $('#arenaOutB').textContent = res.b.response || ''; $('#arenaMetaB').textContent = fmtS(res.b.latency_s); }
++  const a = arenaSpec('A'), b = arenaSpec('B');
++  if (!a.model || !b.model) return toast('Choose a model for both sides');
++  const notice = $('#arenaNotice'), btn = $('#arenaRun');
++  notice.hidden = true; arenaLast = null;
++  $$('#arenaVotes button').forEach(x => x.classList.remove('voted'));
++  ['A', 'B'].forEach(side => { $('#arenaMeta' + side).textContent = 'Running…'; $('#arenaOut' + side).innerHTML = '<span class="muted"><span class="spin"></span> Waiting for the model…</span>'; });
++  btn.disabled = true;
++  try {
++    const res = await Backend.comparePrompt({ prompt, model_a: a, model_b: b, max_tokens: +$('#maxTokens').value || 512, system_prompt: $('#sysPrompt').value });
++    showArenaSide('A', res.a); showArenaSide('B', res.b);
++    if (!res.a.error || !res.b.error) arenaLast = { prompt, model_a: res.a.model, model_b: res.b.model };
++  } catch (err) {
++    notice.hidden = false; notice.textContent = err.message;
++    ['A', 'B'].forEach(side => { $('#arenaMeta' + side).textContent = 'Idle'; $('#arenaOut' + side).innerHTML = '<span class="muted">Response from Model ' + side + ' will appear here.</span>'; });
++  } finally { btn.disabled = false; }
+ });
+ $('#arenaClear').addEventListener('click', () => {
++  arenaLast = null;
+   $('#arenaPrompt').value = '';
+   $('#arenaNotice').hidden = true;
+   $('#arenaMetaA').textContent = 'Idle'; $('#arenaMetaB').textContent = 'Idle';
+@@ -2225,9 +2239,12 @@ $('#arenaClear').addEventListener('click', () => {
+   $$('#arenaVotes button').forEach(b => b.classList.remove('voted'));
+ });
+ $$('#arenaVotes button').forEach(b => b.addEventListener('click', async () => {
+-  $$('#arenaVotes button').forEach(x => x.classList.toggle('voted', x === b));
+-  const res = await BackendHooks.voteArena({ winner: b.dataset.vote, prompt: $('#arenaPrompt').value.trim() });
+-  toast(res && res.stub ? 'Vote recorded locally (connect BackendHooks.voteArena to store)' : 'Vote saved');
++  if (!arenaLast) return toast('Run a comparison first, then vote');
++  try {
++    await Backend.voteArena({ winner: b.dataset.vote, ...arenaLast });
++    $$('#arenaVotes button').forEach(x => x.classList.toggle('voted', x === b));
++    toast('Vote saved');
++  } catch (err) { toast(err.message); }
+ }));
+ 
+ /* ===================== SETTINGS & API KEYS VIEW ===================== */
+@@ -2276,25 +2293,33 @@ $('#providerSettingsGrid').addEventListener('click', async e => {
+   const dl = e.target.closest('[data-sdel]');
+   if (dl) {
+     const prov = dl.dataset.sdel;
+-    const res = await BackendHooks.deleteApiKey(prov);
+-    if (res && res.stub) return toast('Connect BackendHooks.deleteApiKey (' + res.endpoint + ') to remove');
++    try { await Backend.deleteApiKey(prov); }
++    catch (err) { if (!isGone(err)) return toast(err.message); }
+     L.saved[prov] = false;
+     renderModels();
+     renderSettingsView();
+     toast('Saved key removed');
+   }
+ });
++function applyPrefs(p) {
++  $('#maxTokens').value = p.max_tokens;
++  $('#concurrency').value = p.concurrency;
++  $('#sysPrompt').value = p.system_prompt || '';
++  updateSummary();
++}
++async function loadPrefs() {
++  try { applyPrefs(await Backend.getPreferences()); if (document.body.dataset.view === 'settings') renderSettingsView(); } catch { }
++}
+ $('#setPrefsSave').addEventListener('click', async () => {
+   const prefs = {
+     max_tokens: +$('#setMaxTok').value || 512,
+     concurrency: +$('#setConc').value || 4,
+     system_prompt: $('#setSysPrompt').value
+   };
+-  $('#maxTokens').value = prefs.max_tokens;
+-  $('#concurrency').value = prefs.concurrency;
+-  $('#sysPrompt').value = prefs.system_prompt;
+-  const res = await BackendHooks.saveWorkspaceSettings(prefs);
+-  toast(res && res.stub ? 'Preferences applied locally (connect BackendHooks.saveWorkspaceSettings to persist)' : 'Preferences saved');
++  try {
++    applyPrefs(await Backend.savePreferences(prefs));
++    toast('Preferences saved');
++  } catch (err) { toast(err.message); }
+ });
+ 
+ initArenaSelects(); renderPromptLibrary(); renderRecentSidebar();
+diff --git a/requirements.txt b/requirements.txt
+index 89fa1f8..3113392 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -7,6 +7,9 @@ numpy==1.26.4
+ pandas==2.2.2
+ scikit-learn==1.5.2
+ python-multipart==0.0.9
++joblib==1.4.2           # load .joblib model files in Traditional ML
++psutil==6.0.0           # process memory in the model performance panel
++onnxruntime==1.19.2     # run .onnx model files (optional; only needed for ONNX uploads)
+ 
+ # --- Settings / Secrets: encrypted provider API keys + live model lookups ---
+ cryptography==43.0.1
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000..d28c146
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,20 @@
++"""Shared fixtures: every API test runs against a throwaway SQLite file."""
++import os
++import tempfile
++
++import pytest
++
++_tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
++_tmp.close()
++os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.name}"
++os.environ.setdefault("OPENEVAL_SECRET_KEY", "2G0u0Qp3m3c8l2l8n0xk8c0QWc8vYzJc3b2C8QyV7bM=")
++
++
++@pytest.fixture(scope="session")
++def client():
++    from fastapi.testclient import TestClient
++
++    from app.main import app
++
++    with TestClient(app) as test_client:
++        yield test_client
+diff --git a/tests/test_traditional_api.py b/tests/test_traditional_api.py
+new file mode 100644
+index 0000000..20d54c4
+--- /dev/null
++++ b/tests/test_traditional_api.py
+@@ -0,0 +1,168 @@
++"""Traditional ML endpoints: real models are trained, uploaded and evaluated."""
++import io
++import pickle
++
++import joblib
++import numpy as np
++import pandas as pd
++import pytest
++from sklearn.cluster import DBSCAN, KMeans
++from sklearn.datasets import load_iris, make_regression
++from sklearn.ensemble import RandomForestClassifier
++from sklearn.linear_model import LinearRegression, LogisticRegression
++from sklearn.pipeline import make_pipeline
++from sklearn.preprocessing import StandardScaler
++
++
++def _bytes(obj, dump=joblib.dump):
++    buf = io.BytesIO()
++    dump(obj, buf)
++    return buf.getvalue()
++
++
++@pytest.fixture(scope="module")
++def iris():
++    data = load_iris(as_frame=True)
++    df = data.frame.copy()
++    df["species"] = data.target_names[data.target]
++    features = df[data.feature_names]
++    return df, features, data.feature_names
++
++
++def _post_model(client, model_name, model_bytes, data_name, data_bytes, target, task="auto"):
++    return client.post(
++        "/api/v1/traditional/model",
++        files={"model_file": (model_name, model_bytes), "data_file": (data_name, data_bytes)},
++        data={"target": target, "task": task},
++    )
++
++
++def test_random_forest_joblib_multiclass(client, iris):
++    df, features, _ = iris
++    model = RandomForestClassifier(n_estimators=20, random_state=0).fit(features, df["species"])
++    csv = df.drop(columns=["target"]).to_csv(index=False).encode()
++    res = _post_model(client, "rf.joblib", _bytes(model), "iris.csv", csv, "species")
++    assert res.status_code == 200, res.text
++    body = res.json()
++    assert body["task"] == "classification"
++    c = body["classification"]
++    assert c["accuracy"] == pytest.approx(model.score(features, df["species"]))
++    assert c["roc_auc"] is None and c["log_loss"] is not None  # multiclass: no single ROC curve
++    assert len(c["confusion_matrix"]) == 3
++    assert body["feature_importance"]["method"] == "model feature_importances_"
++    assert sum(i["importance"] for i in body["feature_importance"]["items"]) == pytest.approx(1.0)
++    perf = body["performance"]
++    assert perf["rows_scored"] == 150 and perf["latency_ms_p95"] >= perf["latency_ms_p50"] > 0
++    assert perf["model_size_mb"] > 0 and body["run"]["kind"] == "traditional"
++
++
++def test_binary_pipeline_pickle_has_roc(client, iris):
++    df, _, names = iris
++    binary = df[df["target"] < 2]
++    pipe = make_pipeline(StandardScaler(), LogisticRegression()).fit(binary[names], binary["target"])
++    csv = binary[names + ["target"]].to_csv(index=False).encode()
++    res = _post_model(client, "pipe.pkl", _bytes(pipe, pickle.dump), "b.csv", csv, "target", "classification")
++    assert res.status_code == 200, res.text
++    c = res.json()["classification"]
++    assert c["roc_auc"] == pytest.approx(1.0) and c["roc_curve"]["fpr"][0] == 0
++    assert res.json()["feature_importance"]["method"] == "absolute coefficients"
++
++
++def test_regression_json_dataset(client):
++    X, y = make_regression(n_samples=120, n_features=3, noise=3, random_state=1)
++    df = pd.DataFrame(X, columns=["a", "b", "c"]).assign(y=y)
++    model = LinearRegression().fit(df[["a", "b", "c"]], df["y"])
++    res = _post_model(client, "lr.pkl", _bytes(model, pickle.dump), "d.json", df.to_json(orient="records").encode(), "y")
++    assert res.status_code == 200, res.text
++    r = res.json()["regression"]
++    assert r["r2"] > 0.99 and len(r["scatter"]["actual"]) == 120
++
++
++def test_kmeans_clustering_with_and_without_truth(client, iris):
++    df, features, _ = iris
++    km = KMeans(3, n_init=10, random_state=0).fit(features)
++    with_truth = features.assign(grp=df["species"]).to_csv(index=False).encode()
++    res = _post_model(client, "km.pkl", _bytes(km, pickle.dump), "k.csv", with_truth, "grp", "clustering")
++    k = res.json()["clustering"]
++    assert res.status_code == 200 and k["n_clusters"] == 3 and k["adjusted_rand"] > 0.5 and k["scatter"]
++    res = _post_model(client, "km.pkl", _bytes(km, pickle.dump), "k.csv", features.to_csv(index=False).encode(), "")
++    assert res.json()["task"] == "clustering" and res.json()["clustering"]["adjusted_rand"] is None
++
++
++def test_dbscan_uses_fitted_labels(client, iris):
++    _, features, _ = iris
++    model = DBSCAN(eps=0.5).fit(features)
++    res = _post_model(client, "db.pkl", _bytes(model, pickle.dump), "k.csv", features.to_csv(index=False).encode(), "")
++    assert res.status_code == 200, res.text
++    assert res.json()["clustering"]["n_clusters"] >= 1
++    other = features.head(20).to_csv(index=False).encode()
++    assert _post_model(client, "db.pkl", _bytes(model, pickle.dump), "k.csv", other, "").status_code == 400
++
++
++def test_onnx_model(client, iris):
++    pytest.importorskip("onnxruntime")
++    skl2onnx = pytest.importorskip("skl2onnx")
++    df, features, _ = iris
++    model = RandomForestClassifier(n_estimators=10, random_state=0).fit(features, df["species"])
++    onnx = skl2onnx.to_onnx(model, features.to_numpy().astype(np.float32)[:1])
++    csv = df.drop(columns=["target"]).to_csv(index=False).encode()
++    res = _post_model(client, "rf.onnx", onnx.SerializeToString(), "iris.csv", csv, "species")
++    assert res.status_code == 200, res.text
++    assert res.json()["classification"]["accuracy"] == pytest.approx(model.score(features, df["species"]))
++
++
++@pytest.mark.parametrize(
++    "model_name, model_bytes, target, expected",
++    [
++        ("x.pkl", b"not a pickle", "species", "Could not load the model file"),
++        ("x.txt", b"hello", "species", "Unsupported model file"),
++    ],
++)
++def test_bad_model_files_give_readable_errors(client, iris, model_name, model_bytes, target, expected):
++    df, _, _ = iris
++    res = _post_model(client, model_name, model_bytes, "d.csv", df.to_csv(index=False).encode(), target)
++    assert res.status_code == 400 and expected in res.json()["detail"]
++
++
++def test_unknown_target_column(client, iris):
++    df, features, _ = iris
++    model = RandomForestClassifier(n_estimators=5).fit(features, df["species"])
++    res = _post_model(client, "m.pkl", _bytes(model, pickle.dump), "d.csv", df.to_csv(index=False).encode(), "nope")
++    assert res.status_code == 400 and "nope" in res.json()["detail"]
++
++
++def test_predictions_classification_with_probabilities(client):
++    payload = {"task": "classification", "y_true": [0, 1, 1, 0, 1, 0], "y_pred": [0, 1, 0, 0, 1, 1], "y_prob": [.1, .8, .4, .2, .9, .6]}
++    c = client.post("/api/v1/traditional/predictions", json=payload).json()["classification"]
++    assert c["accuracy"] == pytest.approx(4 / 6)
++    assert c["roc_auc"] == pytest.approx(8 / 9)
++    assert c["log_loss"] == pytest.approx(0.4149, abs=1e-3)
++
++
++def test_predictions_string_labels_regression_and_clustering(client, iris):
++    c = client.post("/api/v1/traditional/predictions", json={"task": "classification", "y_true": ["a", "b", "a"], "y_pred": ["a", "b", "b"]}).json()["classification"]
++    assert c["labels"] == ["a", "b"] and c["roc_auc"] is None
++    r = client.post("/api/v1/traditional/predictions", json={"task": "regression", "y_true": [1, 2, 3, 4], "y_pred": [1.1, 1.9, 3.2, 3.7]}).json()["regression"]
++    assert r["r2"] == pytest.approx(0.97) and r["mape"] is not None
++    _, features, _ = iris
++    labels = KMeans(3, n_init=10, random_state=0).fit_predict(features)
++    k = client.post("/api/v1/traditional/predictions", json={"task": "clustering", "X": features.values.tolist(), "y_pred": [str(x) for x in labels]}).json()["clustering"]
++    assert k["silhouette"] > 0.5 and k["n_clusters"] == 3
++
++
++def test_predictions_validation_errors(client):
++    bad_reg = client.post("/api/v1/traditional/predictions", json={"task": "regression", "y_true": ["x", "y"], "y_pred": ["a", "b"]})
++    assert bad_reg.status_code == 400
++    mismatch = client.post("/api/v1/traditional/predictions", json={"task": "classification", "y_true": [1, 2], "y_pred": [1]})
++    assert mismatch.status_code == 400
++    assert client.post("/api/v1/traditional/predictions", json={"task": "nonsense"}).status_code == 422
++
++
++def test_runs_are_saved_and_can_be_reopened_and_deleted(client):
++    client.post("/api/v1/traditional/predictions", json={"task": "regression", "y_true": [1, 2, 3], "y_pred": [1, 2, 4]})
++    items = client.get("/api/v1/runs", params={"kind": "traditional"}).json()["items"]
++    assert items and items[0]["title"].startswith("Regression")
++    run_id = items[0]["id"]
++    assert client.get(f"/api/v1/runs/{run_id}").json()["payload"]["task"] == "regression"
++    assert client.delete(f"/api/v1/runs/{run_id}").status_code == 200
++    assert client.get(f"/api/v1/runs/{run_id}").status_code == 404
+diff --git a/tests/test_workspace_api.py b/tests/test_workspace_api.py
+new file mode 100644
+index 0000000..76d4ca6
+--- /dev/null
++++ b/tests/test_workspace_api.py
+@@ -0,0 +1,80 @@
++"""Prompt library, preferences, key removal and Model Arena endpoints."""
++from unittest.mock import patch
++
++
++def test_prompt_library_round_trip(client):
++    created = client.post("/api/v1/prompts", json={"name": "Support", "category": "quality", "body": "Hello? ||| Hi\nBye"})
++    assert created.status_code == 201
++    item = created.json()["item"]
++    assert item["name"] == "Support" and "|||" in item["body"]
++    assert any(p["id"] == item["id"] for p in client.get("/api/v1/prompts").json()["items"])
++    assert client.post("/api/v1/prompts", json={"name": "x", "category": "bogus", "body": "y"}).status_code == 400
++    assert client.delete(f"/api/v1/prompts/{item['id']}").status_code == 200
++    assert client.delete(f"/api/v1/prompts/{item['id']}").status_code == 404
++
++
++def test_preferences_persist_and_validate(client):
++    defaults = client.get("/api/v1/settings/preferences").json()
++    assert defaults["max_tokens"] == 512
++    saved = client.put("/api/v1/settings/preferences", json={"max_tokens": 256, "concurrency": 2, "system_prompt": "Be brief."}).json()
++    assert saved == {"max_tokens": 256, "concurrency": 2, "system_prompt": "Be brief."}
++    assert client.get("/api/v1/settings/preferences").json() == saved
++    assert client.put("/api/v1/settings/preferences", json={"max_tokens": 1, "concurrency": 2, "system_prompt": ""}).status_code == 422
++
++
++def test_api_key_can_be_saved_and_removed(client):
++    assert client.post("/api/v1/settings/api-keys", json={"provider": "groq", "api_key": "gsk_test_1234567890"}).status_code == 201
++    providers = {p["id"]: p["has_saved_key"] for p in client.get("/api/v1/llm/providers").json()}
++    assert providers["groq"] is True
++    assert client.delete("/api/v1/settings/api-keys/groq").json()["deleted"] is True
++    providers = {p["id"]: p["has_saved_key"] for p in client.get("/api/v1/llm/providers").json()}
++    assert providers["groq"] is False
++    assert client.delete("/api/v1/settings/api-keys/groq").status_code == 404
++
++
++def test_arena_reports_errors_per_side_without_failing(client):
++    body = {
++        "prompt": "hi",
++        "model_a": {"provider": "openai", "model": "gpt-4o-mini"},
++        "model_b": {"provider": "custom", "model": "m", "base_url": "http://127.0.0.1:9/v1"},
++    }
++    res = client.post("/api/v1/llm/compare", json=body)
++    assert res.status_code == 200
++    assert "No API key" in res.json()["a"]["error"]
++    assert "Could not reach" in res.json()["b"]["error"]
++
++
++def test_arena_returns_both_answers(client):
++    fake = {"text": "four", "input_tokens": 5, "output_tokens": 2}
++    with patch("app.services.llm_eval_service._call_model", return_value=fake):
++        body = {
++            "prompt": "2+2?",
++            "model_a": {"provider": "openai", "model": "a", "api_key": "k1"},
++            "model_b": {"provider": "groq", "model": "b", "api_key": "k2"},
++        }
++        res = client.post("/api/v1/llm/compare", json=body).json()
++    assert res["a"]["response"] == "four" and res["b"]["out_tokens"] == 2
++    assert res["a"]["latency_s"] is not None and res["a"]["error"] is None
++
++
++def test_arena_vote_validation(client):
++    ok = {"winner": "A", "prompt": "hi", "model_a": "openai/x", "model_b": "groq/y"}
++    assert client.post("/api/v1/llm/compare/vote", json=ok).status_code == 201
++    assert client.post("/api/v1/llm/compare/vote", json={**ok, "winner": "C"}).status_code == 422
++
++
++def test_llm_evaluation_is_saved_to_history(client):
++    fake = {"text": "24", "input_tokens": 9, "output_tokens": 1}
++    body = {
++        "models": [{"provider": "openai", "model": "m", "api_key": "k"}],
++        "items": [{"prompt": "4*6?", "reference": "24"}],
++        "modules": ["performance"],
++    }
++    with patch("app.services.llm_eval_service._call_model", return_value=fake):
++        res = client.post("/api/v1/llm/evaluate", json=body)
++    assert res.status_code == 200, res.text
++    run = res.json()["run"]
++    assert run["kind"] == "llm" and run["title"] == "openai/m"
++    saved = client.get(f"/api/v1/runs/{run['id']}").json()["payload"]
++    assert saved["results"][0]["items"][0]["response"] == "24"
++    assert "api_key" not in str(saved)

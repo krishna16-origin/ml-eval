@@ -6,165 +6,944 @@
 <title>OpenEval</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
 <style>
 :root{
-  --bg:#F5F6F8; --surface:#FFFFFF; --sunken:#EEF0F4; --ink:#14171F; --muted:#667085; --line:#E4E7EC;
-  --good:#16895C; --warn:#C2700A; --bad:#CC3B3B;
-  --trad:#1F6FEB; --llm:#6C47E8; --accent:var(--trad);
-  --tint:color-mix(in srgb,var(--accent) 9%,var(--surface));
-  --tint-strong:color-mix(in srgb,var(--accent) 18%,var(--surface));
-  --shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.04);
-  --r:14px;
+  --bg:#F6F6F7;
+  --surface:#FFFFFF;
+  --sunken:#ECECEF;
+  --sunken-hover:#E2E2E7;
+  --ink:#141416;
+  --muted:#686870;
+  --line:#DFDFE4;
+  --line-subtle:#EAEAEF;
+  --good:#18181B;
+  --warn:#52525B;
+  --bad:#27272A;
+  --trad:#18181B;
+  --trad-solid:#18181B;
+  --trad-hover:#27272A;
+  --llm:#18181B;
+  --llm-solid:#18181B;
+  --llm-hover:#27272A;
+  --accent:#18181B;
+  --accent-solid:#FFFFFF;
+  --accent-hover:#F4F4F5;
+  --on-accent:#141416;
+  --btn-solid:#18181B;
+  --btn-hover:#2C2C31;
+  --on-btn:#FFFFFF;
+  --tint:#FFFFFF;
+  --tint-strong:#F0F0F3;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.04);
+  --shadow:0 1px 3px rgba(0,0,0,.04),0 6px 22px rgba(0,0,0,.05);
+  --shadow-lg:0 10px 32px rgba(0,0,0,.12),0 2px 8px rgba(0,0,0,.06);
+  --glow:none;
+  --ease:cubic-bezier(.2,0,0,1);
+  --ease-spring:cubic-bezier(.34,1.2,.64,1);
+  --r:20px;
+  --r-md:14px;
+  --r-sm:10px;
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0D1117; --surface:#161B22; --sunken:#1D232C; --ink:#E7EAF0; --muted:#8C96A6; --line:#262D38;
-  --good:#3DBE8B; --warn:#E3A03A; --bad:#EF6B6B; --trad:#5B9BFF; --llm:#9B83FF;
-  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.25);
-}}
-body[data-mode="llm"]{--accent:var(--llm)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E0E10;
+    --surface:#161618;
+    --sunken:#202024;
+    --sunken-hover:#2A2A2F;
+    --ink:#F4F4F5;
+    --muted:#9A9AA2;
+    --line:#2C2C32;
+    --line-subtle:#222227;
+    --good:#F4F4F5;
+    --warn:#D4D4D8;
+    --bad:#A1A1AA;
+    --trad:#FFFFFF;
+    --trad-solid:#FFFFFF;
+    --trad-hover:#E4E4E7;
+    --llm:#FFFFFF;
+    --llm-solid:#FFFFFF;
+    --llm-hover:#E4E4E7;
+    --accent:#FFFFFF;
+    --accent-solid:#FFFFFF;
+    --accent-hover:#E4E4E7;
+    --on-accent:#0E0E10;
+    --btn-solid:#FFFFFF;
+    --btn-hover:#E4E4E7;
+    --on-btn:#0E0E10;
+    --tint:rgba(255,255,255,.08);
+    --tint-strong:rgba(255,255,255,.14);
+    --shadow-sm:0 1px 2px rgba(0,0,0,.4);
+    --shadow:0 2px 8px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.28);
+    --shadow-lg:0 12px 38px rgba(0,0,0,.55);
+    --glow:radial-gradient(ellipse 65% 300px at 50% -60px, rgba(255,255,255,.04), transparent 72%);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0E0E10;
+  --surface:#161618;
+  --sunken:#202024;
+  --sunken-hover:#2A2A2F;
+  --ink:#F4F4F5;
+  --muted:#9A9AA2;
+  --line:#2C2C32;
+  --line-subtle:#222227;
+  --good:#F4F4F5;
+  --warn:#D4D4D8;
+  --bad:#A1A1AA;
+  --trad:#FFFFFF;
+  --trad-solid:#FFFFFF;
+  --trad-hover:#E4E4E7;
+  --llm:#FFFFFF;
+  --llm-solid:#FFFFFF;
+  --llm-hover:#E4E4E7;
+  --accent:#FFFFFF;
+  --accent-solid:#FFFFFF;
+  --accent-hover:#E4E4E7;
+  --on-accent:#0E0E10;
+  --btn-solid:#FFFFFF;
+  --btn-hover:#E4E4E7;
+  --on-btn:#0E0E10;
+  --tint:rgba(255,255,255,.08);
+  --tint-strong:rgba(255,255,255,.14);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);
+  --shadow:0 2px 8px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.28);
+  --shadow-lg:0 12px 38px rgba(0,0,0,.55);
+  --glow:radial-gradient(ellipse 65% 300px at 50% -60px, rgba(255,255,255,.04), transparent 72%);
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+}
+body[data-mode="llm"]{
+  --accent:var(--llm);
+}
 *{box-sizing:border-box}
-html{color-scheme:light dark}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;transition:background .2s}
+html{color-scheme:light dark;scroll-behavior:smooth;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+body{
+  margin:0;
+  background-color:var(--bg);
+  background-image:var(--glow);
+  background-repeat:no-repeat;
+  color:var(--ink);
+  font:400 15px/1.55 "Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums;
+  transition:background-color .35s var(--ease),color .25s var(--ease);
+  min-height:100vh;
+}
 button,input,select,textarea{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+input[type="checkbox"]{accent-color:var(--btn-solid);width:16px;height:16px;cursor:pointer;border-radius:4px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
 [hidden]{display:none!important}
 h1,h2,h3,h4,p{margin:0}
-h1{font-size:26px;font-weight:700;letter-spacing:-.02em}
-h2{font-size:18px;font-weight:650;letter-spacing:-.01em}
-h3{font-size:15px;font-weight:600}
+h1,h2,h3,.brand{font-family:"Plus Jakarta Sans","Inter",system-ui,sans-serif}
+h1{font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.028em;line-height:1.2}
+h2{font-size:18px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h3{font-size:15px;font-weight:600;letter-spacing:-.01em}
 .muted{color:var(--muted)} .small{font-size:13px}
 
 /* top bar */
-.top{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:12px 24px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-.brand{font-weight:700;font-size:17px;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
-.brand i{width:22px;height:22px;border-radius:7px;background:conic-gradient(from 200deg,var(--trad),var(--llm),var(--trad))}
-.switch{position:relative;display:grid;grid-template-columns:1fr 1fr;background:var(--sunken);border:1px solid var(--line);border-radius:999px;padding:4px}
-.switch button{position:relative;z-index:1;border:0;background:none;padding:8px 22px;border-radius:999px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;transition:color .2s}
-.switch button[aria-selected=true]{color:#fff}
-.switch .thumb{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;background:var(--accent);box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 45%,transparent);transition:transform .28s cubic-bezier(.3,.8,.3,1),background .2s}
+.top{
+  position:sticky;top:0;z-index:30;
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;
+  padding:14px 24px 18px;
+  background:linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb,var(--bg) 90%,transparent) 68%, transparent 100%);
+  border-bottom:0;
+  transition:background .3s var(--ease);
+}
+.top::after{
+  content:"";position:absolute;left:0;right:0;bottom:-18px;height:18px;
+  background:linear-gradient(to bottom, color-mix(in srgb,var(--bg) 55%,transparent), transparent);
+  pointer-events:none;
+}
+.brand{
+  font-weight:700;font-size:18px;letter-spacing:-.025em;
+  display:flex;align-items:center;gap:10px;
+  user-select:none;
+}
+.brand-mark{
+  width:28px;height:28px;border-radius:9px;
+  display:grid;place-items:center;
+  background:var(--sunken);
+  border:1px solid var(--line);
+  box-shadow:var(--shadow-sm);
+  transition:transform .3s var(--ease-spring),border-color .25s var(--ease);
+}
+.brand:hover .brand-mark{transform:rotate(12deg) scale(1.05);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.brand-mark svg{width:18px;height:18px;display:block}
+.switch{
+  position:relative;display:grid;grid-template-columns:1fr 1fr;
+  background:var(--sunken);border:1px solid var(--line);
+  border-radius:999px;padding:4px;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.04);
+}
+.switch button{
+  position:relative;z-index:1;border:0;background:none;
+  padding:8px 22px;border-radius:999px;
+  font-weight:600;font-size:14px;color:var(--muted);
+  cursor:pointer;white-space:nowrap;
+  transition:color .25s var(--ease);
+}
+.switch button:hover:not([aria-selected=true]){color:var(--ink)}
+.switch button[aria-selected=true]{color:var(--on-accent)}
+.switch .thumb{
+  position:absolute;z-index:0;top:4px;bottom:4px;left:4px;
+  width:calc(50% - 4px);border-radius:999px;
+  background:var(--accent-solid);
+  box-shadow:var(--shadow-sm);
+  transition:transform .35s var(--ease-spring),background-color .3s var(--ease),box-shadow .3s var(--ease);
+}
 body[data-mode="llm"] .switch .thumb{transform:translateX(100%)}
-.top-right{display:flex;justify-content:flex-end}
-.status{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px;color:var(--muted)}
-.status .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.status.ok .dot{background:var(--good)} .status.bad .dot{background:var(--bad)}
+.top-right{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.icon-btn{
+  width:36px;height:36px;border-radius:999px;
+  border:1px solid var(--line);background:var(--surface);
+  color:var(--muted);display:grid;place-items:center;cursor:pointer;
+  transition:background-color .2s var(--ease),color .2s var(--ease),border-color .2s var(--ease),transform .15s var(--ease);
+}
+.icon-btn:hover{background:var(--sunken);color:var(--ink);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.icon-btn:active{transform:scale(.94)}
+.icon-btn svg{width:17px;height:17px}
+.status{
+  display:flex;align-items:center;gap:8px;
+  border:1px solid var(--line);background:var(--surface);
+  border-radius:999px;padding:7px 14px;cursor:pointer;
+  font-size:13px;font-weight:500;color:var(--muted);
+  transition:background-color .2s var(--ease),border-color .2s var(--ease),color .2s var(--ease),transform .15s var(--ease);
+}
+.status:hover{background:var(--sunken);color:var(--ink);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.status:active{transform:scale(.97)}
+.status .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);transition:background-color .3s var(--ease),box-shadow .3s var(--ease)}
+.status.ok .dot{background:var(--good);box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 22%,transparent)}
+.status.bad .dot{background:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 22%,transparent)}
 
-main{max-width:1120px;margin:0 auto;padding:32px 24px 120px}
-.lead{margin-bottom:24px} .lead p{margin-top:6px;max-width:62ch}
+main{max-width:1080px;margin:0 auto;padding:36px 24px 128px}
+main > section:not([hidden]){animation:fadeSlideIn .32s var(--ease) both}
+@keyframes fadeSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.lead{margin-bottom:28px}
+.lead p{margin-top:8px;max-width:62ch;font-size:15px;line-height:1.6}
 
 /* cards & forms */
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:22px}
+.card{
+  background:var(--surface);
+  border:1px solid var(--line-subtle);
+  border-radius:var(--r);
+  box-shadow:var(--shadow);
+  padding:24px;
+  transition:border-color .25s var(--ease),box-shadow .25s var(--ease),background-color .3s var(--ease);
+}
 .stack{display:grid;gap:18px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-@media(max-width:760px){.grid2,.grid3{grid-template-columns:1fr}.top{padding:10px 14px;grid-template-columns:auto 1fr auto}.brand span,.status span{display:none}.switch button{padding:8px 12px}}
-label.f{display:grid;gap:5px;font-size:13px;font-weight:550;color:var(--muted)}
-input[type=text],input[type=password],input[type=number],input[type=url],select,textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--ink);transition:border-color .15s,box-shadow .15s}
-input:hover,select:hover,textarea:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
-input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
-textarea{min-height:110px;resize:vertical;line-height:1.5}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 16px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .05s}
-.btn:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--tint)}
-.btn:active{transform:translateY(1px)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;padding:11px 22px}
-.btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}
-.btn.small{padding:6px 11px;font-size:13px;border-radius:8px}
+@media(max-width:760px){
+  .grid2,.grid3{grid-template-columns:1fr}
+  .top{padding:10px 14px;grid-template-columns:auto 1fr auto}
+  .brand span,.status span{display:none}
+  .switch button{padding:7px 12px;font-size:13px}
+  main{padding:24px 14px 110px}
+  .card{padding:18px;border-radius:16px}
+}
+label.f{display:grid;gap:6px;font-size:13px;font-weight:500;color:var(--muted)}
+input[type=text],input[type=password],input[type=number],input[type=url],select,textarea{
+  width:100%;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:10px 13px;
+  color:var(--ink);
+  transition:border-color .2s var(--ease),box-shadow .2s var(--ease),background-color .2s var(--ease);
+}
+input:hover,select:hover,textarea:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+input:focus,select:focus,textarea:focus{
+  outline:none;
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);
+}
+textarea{min-height:114px;resize:vertical;line-height:1.55}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  border-radius:999px;
+  padding:9px 18px;
+  font-weight:600;font-size:14px;
+  cursor:pointer;
+  transition:background-color .2s var(--ease),border-color .2s var(--ease),color .2s var(--ease),box-shadow .2s var(--ease),transform .15s var(--ease);
+}
+.btn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--accent) 45%,var(--line));
+  background:var(--tint);
+  color:var(--accent);
+}
+.btn:active:not(:disabled){transform:scale(.975)}
+.btn.primary{
+  background:var(--btn-solid);
+  border-color:transparent;
+  color:var(--on-btn);
+  padding:11px 24px;
+  box-shadow:var(--shadow-sm);
+}
+.btn.primary:hover:not(:disabled){
+  background:var(--btn-hover);
+  color:var(--on-btn);
+  box-shadow:var(--shadow);
+  transform:translateY(-1px);
+}
+.btn.primary:active:not(:disabled){transform:translateY(0) scale(.98)}
+.btn.small{padding:7px 14px;font-size:13px}
 .btn.ghost{border-color:transparent;background:none;color:var(--muted)}
-.btn:disabled{opacity:.55;cursor:not-allowed}
-.tabs{display:inline-flex;gap:2px;background:var(--sunken);padding:3px;border-radius:10px}
-.tabs button{border:0;background:none;padding:7px 14px;border-radius:8px;font-weight:600;color:var(--muted);cursor:pointer}
-.tabs button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.12)}
-.drop{display:grid;gap:4px;place-items:center;text-align:center;border:1.5px dashed var(--line);border-radius:12px;padding:20px;cursor:pointer;background:var(--sunken);transition:border-color .15s,background .15s}
-.drop:hover,.drop.over{border-color:var(--accent);background:var(--tint)}
-.drop b{font-weight:600} .drop.has{border-style:solid;border-color:var(--accent);background:var(--tint)}
+.btn.ghost:hover:not(:disabled){background:var(--sunken);color:var(--ink);border-color:transparent}
+.btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.tabs{
+  display:inline-flex;gap:3px;
+  background:var(--sunken);padding:4px;border-radius:999px;
+  border:1px solid var(--line-subtle);
+}
+.tabs button{
+  border:0;background:none;padding:7px 16px;border-radius:999px;
+  font-weight:600;font-size:13.5px;color:var(--muted);cursor:pointer;
+  transition:background-color .2s var(--ease),color .2s var(--ease),box-shadow .2s var(--ease);
+}
+.tabs button:hover:not([aria-selected=true]){color:var(--ink)}
+.tabs button[aria-selected=true]{
+  background:var(--surface);color:var(--ink);
+  box-shadow:var(--shadow-sm);
+}
+.drop{
+  display:grid;gap:5px;place-items:center;text-align:center;
+  border:1.5px dashed var(--line);border-radius:16px;padding:24px 20px;
+  cursor:pointer;background:var(--sunken);
+  transition:border-color .2s var(--ease),background-color .2s var(--ease),transform .2s var(--ease),box-shadow .2s var(--ease);
+}
+.drop:hover,.drop.over{
+  border-color:var(--accent);
+  background:var(--tint);
+  transform:translateY(-1px);
+  box-shadow:var(--shadow-sm);
+}
+.drop b{font-weight:600;font-size:14.5px}
+.drop.has{border-style:solid;border-color:var(--accent);background:var(--tint)}
 .drop input{display:none}
-.note{display:flex;gap:10px;padding:10px 14px;border-radius:10px;font-size:13px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 30%,var(--line))}
-.err{background:color-mix(in srgb,var(--bad) 10%,var(--surface));border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
-.chip{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--sunken);font-size:12px;color:var(--muted);font-weight:550}
-details>summary{cursor:pointer;font-weight:600;color:var(--muted);list-style:none;display:flex;align-items:center;gap:8px}
-details>summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.note{
+  display:flex;gap:10px;align-items:flex-start;
+  padding:11px 15px;border-radius:12px;font-size:13px;line-height:1.45;
+  background:color-mix(in srgb,var(--warn) 10%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--warn) 28%,var(--line));
+}
+.err{
+  background:color-mix(in srgb,var(--bad) 9%,var(--surface));
+  border-color:color-mix(in srgb,var(--bad) 32%,var(--line));
+  color:var(--bad);
+}
+.chip{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:3px 10px;border-radius:999px;
+  background:var(--sunken);font-size:12px;color:var(--muted);font-weight:500;
+  transition:background-color .2s var(--ease);
+}
+details>summary{
+  cursor:pointer;font-weight:600;font-size:14px;color:var(--muted);
+  list-style:none;display:flex;align-items:center;gap:9px;
+  user-select:none;transition:color .2s var(--ease);
+}
+details>summary:hover{color:var(--ink)}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{
+  content:"";width:7px;height:7px;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+  transform:rotate(-45deg);transition:transform .2s var(--ease);
+}
 details[open]>summary::before{transform:rotate(45deg)}
 details>*:not(summary){margin-top:14px}
 
-/* LLM steps */
-.step{display:grid;grid-template-columns:34px 1fr;gap:6px 16px}
-.step>.num{width:34px;height:34px;border-radius:50%;background:var(--tint-strong);color:var(--accent);display:grid;place-items:center;font-weight:700}
-.step-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
-.step-body{grid-column:2}
-@media(max-width:760px){.step{grid-template-columns:1fr}.step-body{grid-column:1}}
-.model{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--bg);display:grid;gap:12px;position:relative}
-.model .tag{position:absolute;top:-10px;left:14px;background:var(--accent);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:1px 10px}
-.model .x{position:absolute;top:8px;right:8px}
-.input-btn{display:grid;grid-template-columns:1fr auto;gap:8px}
+/* LLM sections */
+.step{display:block}
+.step-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.step-body{display:block}
+.model{
+  border:1px solid var(--line);border-radius:16px;padding:18px;
+  background:var(--bg);display:grid;gap:12px;position:relative;
+  transition:border-color .2s var(--ease),background-color .25s var(--ease);
+}
+.model:hover{border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
+.model .tag{
+  position:absolute;top:-11px;left:16px;
+  background:var(--btn-solid);color:var(--on-btn);
+  font-size:11.5px;font-weight:600;letter-spacing:.01em;
+  border-radius:999px;padding:2px 11px;
+  box-shadow:var(--shadow-sm);
+}
+.model .x{position:absolute;top:10px;right:10px}
+.input-btn{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
 .tests{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-@media(max-width:900px){.tests{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.tests{grid-template-columns:1fr}}
-.test{display:grid;gap:8px;align-content:start;border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;background:var(--surface);transition:border-color .15s,background .15s;position:relative}
-.test:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
-.test.on{border-color:var(--accent);background:var(--tint)}
+@media(max-width:900px){.tests{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.tests{grid-template-columns:1fr}}
+.test{
+  display:grid;gap:8px;align-content:start;
+  border:1.5px solid var(--line);border-radius:16px;padding:16px;
+  cursor:pointer;background:var(--surface);position:relative;
+  transition:border-color .2s var(--ease),background-color .2s var(--ease),transform .2s var(--ease),box-shadow .2s var(--ease);
+}
+.test:hover{
+  border-color:color-mix(in srgb,var(--accent) 45%,var(--line));
+  transform:translateY(-2px);
+  box-shadow:var(--shadow-sm);
+}
+.test.on{
+  border-color:var(--accent);
+  background:var(--tint);
+  box-shadow:0 2px 12px color-mix(in srgb,var(--accent) 12%,transparent);
+}
 .test input{position:absolute;opacity:0}
-.test .tick{position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line);display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700}
-.test.on .tick{background:var(--accent);border-color:var(--accent)}
-.test .chips{display:flex;gap:5px;flex-wrap:wrap}
-.runbar{position:sticky;bottom:16px;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px 12px 20px;box-shadow:0 8px 30px rgba(16,24,40,.16)}
+.test .chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
+.test.on .chip{background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--ink)}
+.runbar{
+  position:sticky;bottom:18px;z-index:20;
+  display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--line);border-radius:999px;
+  padding:12px 14px 12px 24px;
+  box-shadow:var(--shadow-lg);
+}
+@media(max-width:600px){.runbar{border-radius:20px;padding:14px 16px}}
 
 /* results */
 .results{margin-top:36px;display:grid;gap:20px}
-.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
-.metric{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--surface)}
-.metric .v{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
-.metric .l{font-size:13px;color:var(--muted);font-weight:550}
-.metric .h{font-size:12px;color:var(--muted);margin-top:2px}
+.results > *{animation:fadeSlideIn .35s var(--ease) both}
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px}
+.metric{
+  border:1px solid var(--line-subtle);border-radius:16px;padding:16px 18px;
+  background:var(--sunken);
+  transition:background-color .2s var(--ease),border-color .2s var(--ease),transform .2s var(--ease);
+}
+.metric:hover{background:var(--surface);border-color:var(--line);transform:translateY(-1px)}
+.metric .v{font-size:26px;font-weight:700;letter-spacing:-.025em;line-height:1.2;font-family:"Plus Jakarta Sans","Inter",sans-serif}
+.metric .l{font-size:13px;color:var(--muted);font-weight:500;margin-top:4px}
+.metric .h{font-size:12px;color:var(--muted);margin-top:3px;opacity:.9}
 .hero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
 @media(max-width:640px){.hero{grid-template-columns:1fr;justify-items:center;text-align:center}}
 .ring{position:relative;width:132px;height:132px}
-.ring svg{transform:rotate(-90deg)} .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:32px;letter-spacing:-.03em}
+.ring svg{transform:rotate(-90deg)}
+.ring svg circle:last-child{transition:stroke-dashoffset .8s var(--ease)}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:32px;letter-spacing:-.03em;font-family:"Plus Jakarta Sans","Inter",sans-serif}
 .charts{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
 @media(max-width:860px){.charts{grid-template-columns:1fr}}
-.chart h3{margin-bottom:6px} .plot{width:100%;height:320px}
+.chart h3{margin-bottom:4px} .plot{width:100%;height:320px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
-th{font-weight:600;color:var(--muted);font-size:13px;background:var(--sunken)}
-th:first-child{border-top-left-radius:8px}th:last-child{border-top-right-radius:8px}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line-subtle);white-space:nowrap}
+tbody tr{transition:background-color .15s var(--ease)}
+tbody tr:hover{background:var(--sunken)}
+th{font-weight:600;color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em;background:var(--sunken)}
+th:first-child{border-top-left-radius:10px}th:last-child{border-top-right-radius:10px}
 td.num,th.num{text-align:right}
 .scroll{overflow-x:auto}
 td.best{font-weight:700;color:var(--accent)}
-.pill{display:inline-block;min-width:48px;text-align:center;padding:2px 9px;border-radius:999px;font-weight:650;font-size:13px}
-.pill.good{background:color-mix(in srgb,var(--good) 15%,var(--surface));color:var(--good)}
-.pill.warn{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
-.pill.bad{background:color-mix(in srgb,var(--bad) 14%,var(--surface));color:var(--bad)}
+.pill{display:inline-block;min-width:48px;text-align:center;padding:3px 10px;border-radius:999px;font-weight:600;font-size:13px}
+.pill.good{background:color-mix(in srgb,var(--good) 14%,var(--surface));color:var(--good)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 15%,var(--surface));color:var(--warn)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 13%,var(--surface));color:var(--bad)}
 .pill.na{background:var(--sunken);color:var(--muted)}
-.bars{display:grid;gap:14px}
+.bars{display:grid;gap:16px}
 .mrow{display:grid;grid-template-columns:minmax(150px,230px) 1fr;gap:6px 18px;align-items:center}
 @media(max-width:640px){.mrow{grid-template-columns:1fr}}
-.bar{display:grid;grid-template-columns:1fr 44px;gap:10px;align-items:center;margin:3px 0}
+.bar{display:grid;grid-template-columns:1fr 44px;gap:10px;align-items:center;margin:4px 0}
 .bar .track{height:9px;border-radius:99px;background:var(--sunken);overflow:hidden}
-.bar .fill{height:100%;border-radius:99px;transition:width .6s cubic-bezier(.2,.7,.2,1)}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
-.resp{white-space:pre-wrap;background:var(--sunken);border-radius:10px;padding:10px 12px;font-size:14px;max-height:220px;overflow:auto}
-.item{border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-.item>summary{padding:12px 16px;color:var(--ink)}
+.bar .fill{height:100%;border-radius:99px;transition:width .7s var(--ease)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-items:center}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.resp{white-space:pre-wrap;background:var(--sunken);border-radius:12px;padding:12px 14px;font-size:14px;max-height:220px;overflow:auto;border:1px solid var(--line-subtle)}
+.item{border:1px solid var(--line);border-radius:14px;background:var(--surface);transition:border-color .2s var(--ease)}
+.item:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.item>summary{padding:14px 16px;color:var(--ink)}
 .item .in{padding:0 16px 16px;display:grid;gap:12px}
-.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;font-weight:550;z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.3)}
-.spin{width:16px;height:16px;border-radius:50%;border:2.5px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:sp .8s linear infinite;display:inline-block}
+.toast{
+  position:fixed;left:50%;bottom:92px;transform:translateX(-50%);
+  background:var(--ink);color:var(--bg);
+  padding:10px 20px;border-radius:999px;font-weight:500;font-size:14px;
+  z-index:60;box-shadow:var(--shadow-lg);
+  animation:toastIn .25s var(--ease) both;
+}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+.spin{
+  width:16px;height:16px;border-radius:50%;
+  border:2.5px solid color-mix(in srgb,currentColor 25%,transparent);
+  border-top-color:currentColor;
+  animation:sp .75s linear infinite;display:inline-block;
+}
 @keyframes sp{to{transform:rotate(360deg)}}
-dialog{border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);padding:24px;width:min(440px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.35)}
-dialog::backdrop{background:rgba(10,14,20,.5)}
+dialog{
+  border:1px solid var(--line);border-radius:22px;
+  background:var(--surface);color:var(--ink);
+  padding:26px;width:min(440px,92vw);
+  box-shadow:var(--shadow-lg);
+  animation:dlgIn .22s var(--ease) both;
+}
+@keyframes dlgIn{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
+dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:.01ms!important}}
+
+/* ===================== CLAUDE-STYLE SIDEBAR & APP SHELL ===================== */
+:root{
+  --sb-w:264px;
+  --sb-bg:#EFEFF2;
+  --sb-hover:#E5E5EA;
+  --sb-active:#FFFFFF;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --sb-bg:#141416;
+    --sb-hover:#222226;
+    --sb-active:rgba(255,255,255,.10);
+  }
+}
+:root[data-theme="dark"]{
+  --sb-bg:#141416;
+  --sb-hover:#222226;
+  --sb-active:rgba(255,255,255,.10);
+}
+
+.shell{
+  display:grid;
+  grid-template-columns:var(--sb-w) minmax(0,1fr);
+  min-height:100vh;
+  transition:grid-template-columns .28s var(--ease);
+}
+.shell.collapsed{--sb-w:68px}
+
+.sidebar{
+  position:sticky;top:0;height:100vh;z-index:40;
+  display:flex;flex-direction:column;
+  background:linear-gradient(to right, color-mix(in srgb,var(--sb-bg) 72%,var(--bg)) 0%, color-mix(in srgb,var(--sb-bg) 38%,var(--bg)) 78%, var(--bg) 100%);
+  border-right:0;
+  padding:14px 12px;
+  overflow:hidden;
+  transition:background .3s var(--ease),transform .28s var(--ease);
+}
+.sb-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:2px 4px 14px;
+}
+.sb-head .brand{min-width:0;overflow:hidden}
+.sb-head .brand span:last-child{white-space:nowrap;transition:opacity .2s var(--ease)}
+.shell.collapsed .sb-head{justify-content:center;padding:2px 0 14px}
+.shell.collapsed .sb-head .brand{display:none}
+
+.sb-new{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;padding:10px 14px;margin-bottom:14px;
+  border-radius:12px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);
+  font-weight:600;font-size:14px;cursor:pointer;
+  box-shadow:var(--shadow-sm);white-space:nowrap;overflow:hidden;
+  transition:background-color .2s var(--ease),border-color .2s var(--ease),color .2s var(--ease),transform .15s var(--ease);
+}
+.sb-new:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent);background:var(--tint)}
+.sb-new:active{transform:scale(.98)}
+.sb-new svg{width:16px;height:16px;flex-shrink:0}
+.shell.collapsed .sb-new{padding:10px 0}
+.shell.collapsed .sb-new span{display:none}
+
+.sb-scroll{flex:1;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:16px;padding-right:2px}
+.sb-group-label{
+  font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--muted);padding:0 10px 6px;white-space:nowrap;
+}
+.shell.collapsed .sb-group-label{display:none}
+.sb-nav{display:grid;gap:3px}
+.sb-item{
+  display:flex;align-items:center;gap:11px;
+  width:100%;border:0;background:transparent;
+  color:var(--muted);font-size:14px;font-weight:500;
+  padding:9px 11px;border-radius:11px;cursor:pointer;
+  text-align:left;white-space:nowrap;overflow:hidden;
+  transition:background-color .18s var(--ease),color .18s var(--ease);
+}
+.sb-item svg{width:18px;height:18px;flex-shrink:0;opacity:.85}
+.sb-item:hover{background:var(--sb-hover);color:var(--ink)}
+.sb-item[aria-current="page"]{
+  background:var(--sb-active);
+  color:var(--accent);
+  font-weight:600;
+}
+.sb-item[aria-current="page"] svg{opacity:1}
+.sb-badge{
+  margin-left:auto;font-size:11px;font-weight:600;
+  padding:1px 7px;border-radius:999px;
+  background:var(--surface);color:var(--muted);border:1px solid var(--line-subtle);
+}
+.shell.collapsed .sb-item{justify-content:center;padding:10px 0}
+.shell.collapsed .sb-item .sb-txt,
+.shell.collapsed .sb-item .sb-badge{display:none}
+
+.sb-recent{display:grid;gap:2px}
+.sb-recent-item{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  border:0;background:transparent;color:var(--muted);
+  font-size:13px;padding:7px 10px;border-radius:9px;cursor:pointer;
+  text-align:left;overflow:hidden;
+  transition:background-color .18s var(--ease),color .18s var(--ease);
+}
+.sb-recent-item:hover{background:var(--sb-hover);color:var(--ink)}
+.sb-recent-item span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-recent-empty{font-size:12.5px;color:var(--muted);padding:4px 10px;opacity:.8}
+.shell.collapsed .sb-recent-wrap{display:none}
+
+.sb-foot{
+  margin-top:auto;padding-top:12px;border-top:0;
+  display:flex;align-items:center;gap:8px;
+}
+.sb-foot .status{flex:1;justify-content:flex-start;min-width:0;overflow:hidden}
+.sb-foot .status span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shell.collapsed .sb-foot{flex-direction:column;gap:8px}
+.shell.collapsed .sb-foot .status{width:36px;height:36px;padding:0;justify-content:center;flex:none}
+.shell.collapsed .sb-foot .status span{display:none}
+
+.main-wrap{min-width:0;display:flex;flex-direction:column}
+.top{
+  grid-template-columns:1fr auto 1fr;
+  padding:11px 24px;
+}
+.top-left{display:flex;align-items:center;gap:10px;min-width:0}
+.top-title{font-family:"Plus Jakarta Sans","Inter",sans-serif;font-weight:600;font-size:15px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mobile-menu-btn{display:none}
+
+.sb-backdrop{
+  display:none;position:fixed;inset:0;z-index:35;
+  background:rgba(15,23,42,.42);backdrop-filter:blur(3px);
+}
+.sb-backdrop.open{display:block}
+
+@media(max-width:900px){
+  .shell,.shell.collapsed{grid-template-columns:1fr;--sb-w:276px}
+  .sidebar{
+    position:fixed;top:0;left:0;bottom:0;width:276px;
+    background:var(--bg);
+    transform:translateX(-100%);box-shadow:var(--shadow-lg);
+  }
+  .sidebar.open{transform:translateX(0)}
+  .shell.collapsed .sb-head{justify-content:space-between;padding:2px 4px 14px}
+  .shell.collapsed .sb-head .brand{display:flex}
+  .shell.collapsed .sb-new{padding:10px 14px}
+  .shell.collapsed .sb-new span,
+  .shell.collapsed .sb-group-label,
+  .shell.collapsed .sb-item .sb-txt,
+  .shell.collapsed .sb-item .sb-badge,
+  .shell.collapsed .sb-recent-wrap,
+  .shell.collapsed .sb-foot .status span{display:revert}
+  .shell.collapsed .sb-item{justify-content:flex-start;padding:9px 11px}
+  .shell.collapsed .sb-foot{flex-direction:row}
+  .shell.collapsed .sb-foot .status{width:auto;height:auto;padding:7px 14px;flex:1;justify-content:flex-start}
+  .mobile-menu-btn{display:grid}
+  .top{grid-template-columns:auto 1fr auto;padding:10px 14px}
+  .top-title{display:none}
+}
+
+/* Feature views: Arena, Prompt Library, Run History, Settings */
+.hook-banner{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:11px 16px;border-radius:14px;font-size:13px;
+  background:var(--tint);border:1px solid color-mix(in srgb,var(--accent) 24%,var(--line));
+  color:var(--ink);
+}
+.hook-banner code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+  background:var(--surface);padding:2px 7px;border-radius:6px;border:1px solid var(--line-subtle);
+  color:var(--accent);
+}
+.arena-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+@media(max-width:760px){.arena-grid{grid-template-columns:1fr}}
+.arena-pane{
+  border:1px solid var(--line);border-radius:16px;padding:18px;
+  background:var(--surface);display:grid;gap:12px;align-content:start;
+}
+.arena-out{
+  min-height:150px;background:var(--sunken);border:1px solid var(--line-subtle);
+  border-radius:12px;padding:14px;font-size:14px;white-space:pre-wrap;color:var(--ink);
+}
+.vote-bar{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding-top:4px}
+.vote-bar .btn.voted{background:var(--btn-solid);color:var(--on-btn);border-color:transparent}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.lib-card{
+  border:1px solid var(--line);border-radius:16px;padding:18px;
+  background:var(--surface);display:grid;gap:10px;align-content:start;
+  transition:border-color .2s var(--ease),transform .2s var(--ease),box-shadow .2s var(--ease);
+}
+.lib-card:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line));transform:translateY(-2px);box-shadow:var(--shadow-sm)}
+.empty-state{
+  text-align:center;padding:38px 20px;border:1.5px dashed var(--line);
+  border-radius:16px;background:var(--sunken);color:var(--muted);
+  display:grid;gap:8px;justify-items:center;
+}
+.provider-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.provider-card{
+  border:1px solid var(--line);border-radius:14px;padding:15px;
+  background:var(--bg);display:grid;gap:10px;
+}
+.provider-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.status-tag{
+  font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;
+  background:var(--sunken);color:var(--muted);
+}
+.status-tag.saved{background:color-mix(in srgb,var(--good) 15%,var(--surface));color:var(--good)}
+
+
+/* Clean horizontal LLM options navbar + smooth full-width horizontal drawer */
+#mode-llm{padding-bottom:260px}
+#mode-llm .lead{margin-bottom:18px}
+#mode-llm .lead h1{font-size:clamp(24px,2.8vw,28px)}
+.llm-shell{
+  background:var(--surface);
+  border:1px solid var(--line-subtle);
+  border-radius:20px;
+  box-shadow:var(--shadow);
+  overflow:hidden;
+  transition:border-color .25s var(--ease),box-shadow .25s var(--ease);
+}
+.llm-navbar{
+  display:flex;align-items:center;gap:4px;flex-wrap:wrap;
+  padding:8px 10px;
+}
+.llm-nav-btn{
+  display:inline-flex;align-items:center;gap:10px;
+  border:0;background:transparent;color:var(--ink);
+  padding:10px 15px;border-radius:13px;cursor:pointer;
+  text-align:left;position:relative;
+  transition:background-color .2s var(--ease),color .2s var(--ease);
+}
+.llm-nav-btn:hover{background:var(--sunken)}
+.llm-nav-btn[aria-expanded="true"]{
+  background:var(--tint);
+  color:var(--accent);
+}
+.nav-ico{width:18px;height:18px;color:var(--muted);flex-shrink:0;transition:color .2s var(--ease)}
+.llm-nav-btn:hover .nav-ico,.llm-nav-btn[aria-expanded="true"] .nav-ico{color:var(--accent)}
+.nav-meta{display:grid;gap:1px;line-height:1.2}
+.nav-title{font-family:"Plus Jakarta Sans","Inter",sans-serif;font-size:14px;font-weight:600;color:var(--ink)}
+.llm-nav-btn[aria-expanded="true"] .nav-title{color:var(--accent)}
+.nav-sub{font-size:12px;font-weight:500;color:var(--muted);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-caret{width:14px;height:14px;color:var(--muted);margin-left:2px;transition:transform .25s var(--ease),color .2s var(--ease)}
+.llm-nav-btn[aria-expanded="true"] .nav-caret{transform:rotate(180deg);color:var(--accent)}
+.llm-nav-right{
+  margin-left:auto;display:flex;align-items:center;gap:10px;padding-left:6px;
+}
+
+/* Smooth full-width horizontal drawer right below the navbar */
+.llm-drawer{
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  transition:grid-template-rows .28s var(--ease),opacity .22s var(--ease);
+}
+.llm-drawer.open{
+  grid-template-rows:1fr;
+  opacity:1;
+}
+.llm-drawer-inner{overflow:hidden}
+.llm-drawer-body{
+  border-top:1px solid var(--line-subtle);
+  padding:20px 22px 22px;
+  background:color-mix(in srgb,var(--sunken) 40%,var(--surface));
+}
+.llm-pane{display:grid;gap:14px;animation:paneFade .2s var(--ease) both}
+@keyframes paneFade{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.llm-pane-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.llm-pane-head h3{font-size:15.5px;font-weight:600}
+
+#mode-llm #modelList{display:grid;gap:10px}
+#mode-llm .model{
+  padding:12px 14px;gap:8px;border-radius:14px;
+  background:var(--surface);border:1px solid var(--line-subtle);
+}
+#mode-llm .model .tag{top:-9px;left:12px;font-size:11px;padding:1px 9px}
+#mode-llm .model-inline{
+  display:grid;grid-template-columns:minmax(150px,220px) 1fr auto;gap:10px;align-items:center;
+}
+#mode-llm .model input,#mode-llm .model select{padding:9px 12px;font-size:14px;border-radius:10px}
+#mode-llm textarea#customPrompts{min-height:112px;padding:11px 13px;font-size:14px;border-radius:12px;background:var(--surface)}
+#mode-llm .drop-mini{
+  display:grid;gap:4px;place-items:center;text-align:center;
+  padding:20px 16px;border-radius:14px;
+  border:1.5px dashed var(--line);background:var(--surface);
+  font-size:13.5px;font-weight:500;cursor:pointer;
+  transition:border-color .2s var(--ease),background-color .2s var(--ease);
+}
+#mode-llm .drop-mini:hover,#mode-llm .drop-mini.over,#mode-llm .drop-mini.has{
+  border-color:var(--accent);background:var(--tint);border-style:solid;
+}
+#mode-llm .drop-mini input{display:none}
+#mode-llm .tests{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:860px){#mode-llm .tests{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){
+  #mode-llm .tests{grid-template-columns:1fr}
+  #mode-llm .model-inline{grid-template-columns:1fr}
+  .llm-nav-right{width:100%;justify-content:flex-end;padding-top:4px}
+}
+#mode-llm .test{
+  display:grid;gap:4px;align-content:start;
+  padding:13px 15px;border-radius:14px;
+  border:1.5px solid var(--line-subtle);background:var(--surface);
+  cursor:pointer;position:relative;
+  transition:border-color .18s var(--ease),background-color .18s var(--ease),box-shadow .18s var(--ease);
+}
+#mode-llm .test:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));transform:none;box-shadow:var(--shadow-sm)}
+#mode-llm .test.on{border-color:var(--accent);background:var(--tint);box-shadow:none}
+#mode-llm .test b{font-size:14px;color:var(--ink)}
+#mode-llm .test.on b{color:var(--accent)}
+#mode-llm .test .small{font-size:12.5px;line-height:1.45}
+.llm-canvas-space{margin-top:26px;min-height:260px}
+.key-link{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:13px;font-weight:500;color:var(--accent);
+  background:none;border:0;padding:0;cursor:pointer;
+}
+.key-link:hover{text-decoration:underline}
+
+
+/* ===================== SIDEBAR ICON HOVER ANIMATIONS ===================== */
+.sb-new svg{transition:transform .35s var(--ease-spring)}
+.sb-new:hover svg{transform:rotate(90deg)}
+
+.sb-item svg{overflow:visible}
+
+/* Traditional ML: animated chart bars */
+.ico-bars .bar-l{transform-box:fill-box;transform-origin:bottom center;transition:transform .3s var(--ease)}
+.sb-item:hover .ico-bars .b1{animation:sbBar .55s var(--ease) 0s}
+.sb-item:hover .ico-bars .b2{animation:sbBar .55s var(--ease) .09s}
+.sb-item:hover .ico-bars .b3{animation:sbBar .55s var(--ease) .18s}
+@keyframes sbBar{0%,100%{transform:scaleY(1)}45%{transform:scaleY(1.32)}75%{transform:scaleY(.88)}}
+
+/* LLM evaluation: sparkle pulse & twinkle */
+.ico-spark .s1{transform-box:fill-box;transform-origin:center;transition:transform .45s var(--ease-spring)}
+.ico-spark .s2{transform-box:fill-box;transform-origin:center;transition:transform .35s var(--ease)}
+.sb-item:hover .ico-spark .s1{transform:rotate(22deg) scale(1.08)}
+.sb-item:hover .ico-spark .s2{animation:sbTwinkle .65s var(--ease)}
+@keyframes sbTwinkle{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.45) rotate(-20deg);opacity:.75}}
+
+/* Model Arena: split panes glide apart and back */
+.ico-arena .pane-l,.ico-arena .pane-r{transition:transform .32s var(--ease-spring)}
+.sb-item:hover .ico-arena .pane-l{transform:translateX(-1.5px)}
+.sb-item:hover .ico-arena .pane-r{transform:translateX(1.5px)}
+
+/* Prompt Library: book opens smoothly on hover & closes back to normal */
+.ico-book .page-l,.ico-book .page-r{transform-origin:12px 13px;transition:transform .38s var(--ease-spring)}
+.ico-book .page-line{opacity:0;transition:opacity .25s var(--ease)}
+.sb-item:hover .ico-book .page-l{transform:rotate(-10deg) translateX(-1.2px) scaleX(1.08)}
+.sb-item:hover .ico-book .page-r{transform:rotate(10deg) translateX(1.2px) scaleX(1.08)}
+.sb-item:hover .ico-book .page-line{opacity:1}
+
+/* Run History: clock hands sweep full round on hover */
+.ico-clock .hand-m,.ico-clock .hand-h{transform-origin:12px 12px}
+.sb-item:hover .ico-clock .hand-m{animation:sbClockRound .85s cubic-bezier(.4,0,.2,1)}
+.sb-item:hover .ico-clock .hand-h{animation:sbClockHour .85s cubic-bezier(.4,0,.2,1)}
+@keyframes sbClockRound{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes sbClockHour{from{transform:rotate(0deg)}to{transform:rotate(60deg)}}
+
+/* API Keys & Settings: smooth gear rotation */
+.ico-gear{transform-origin:center;transition:transform .55s var(--ease)}
+.sb-item:hover .ico-gear{transform:rotate(90deg)}
+
+/* Theme button subtle spin on hover */
+#themeBtn svg{transition:transform .38s var(--ease-spring)}
+#themeBtn:hover svg{transform:rotate(24deg)}
+
 </style>
 </head>
 <body data-mode="traditional">
-<header class="top">
-  <div class="brand"><i></i><span>OpenEval</span></div>
-  <div class="switch" role="tablist" aria-label="Evaluation type">
-    <span class="thumb"></span>
-    <button role="tab" id="tab-traditional" data-mode="traditional" aria-selected="true">Traditional ML</button>
-    <button role="tab" id="tab-llm" data-mode="llm" aria-selected="false">LLM evaluation</button>
-  </div>
-  <div class="top-right"><button class="status" id="apiBtn" title="Backend connection"><i class="dot"></i><span id="apiLabel">Connecting…</span></button></div>
-</header>
+<div class="shell" id="appShell">
+  <div class="sb-backdrop" id="sbBackdrop"></div>
+  <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+    <div class="sb-head">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 2C12.7 7.4 16.6 11.3 22 12C16.6 12.7 12.7 16.6 12 22C11.3 16.6 7.4 12.7 2 12C7.4 11.3 11.3 7.4 12 2Z" fill="currentColor"/>
+          </svg>
+        </span>
+        <span>OpenEval</span>
+      </div>
+      <button class="icon-btn" id="sbToggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+      </button>
+    </div>
+
+    <button class="sb-new" id="sbNewEval" type="button" title="Start a new evaluation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <span>New evaluation</span>
+    </button>
+
+    <div class="sb-scroll">
+      <div>
+        <div class="sb-group-label">Evaluate</div>
+        <nav class="sb-nav" aria-label="Evaluation tools">
+          <button class="sb-item" type="button" data-view="traditional" aria-current="page" title="Traditional ML">
+            <svg class="ico-bars" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path class="bar-l b1" d="M8 17v-3"/><path class="bar-l b2" d="M13 17V7"/><path class="bar-l b3" d="M18 17v-6"/></svg>
+            <span class="sb-txt">Traditional ML</span>
+          </button>
+          <button class="sb-item" type="button" data-view="llm" title="LLM evaluation">
+            <svg class="ico-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="s1" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path class="s2" d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>
+            <span class="sb-txt">LLM evaluation</span>
+          </button>
+          <button class="sb-item" type="button" data-view="arena" title="Model Arena">
+            <svg class="ico-arena" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect class="pane-l" x="3.5" y="4" width="6.5" height="16" rx="2"/><rect class="pane-r" x="14" y="4" width="6.5" height="16" rx="2"/></svg>
+            <span class="sb-txt">Model Arena</span>
+          </button>
+        </nav>
+      </div>
+
+      <div>
+        <div class="sb-group-label">Workspace</div>
+        <nav class="sb-nav" aria-label="Workspace tools">
+          <button class="sb-item" type="button" data-view="prompts" title="Prompt Library">
+            <svg class="ico-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="page-l" d="M12 6.5C10.4 5.2 8 4.8 4.5 5.2v13.2c3.5-.4 5.9 0 7.5 1.3"/><path class="page-r" d="M12 6.5c1.6-1.3 4-1.7 7.5-1.3v13.2c-3.5-.4-5.9 0-7.5 1.3"/><line x1="12" y1="6.5" x2="12" y2="19.7"/><path class="page-line" d="M7 9.5h2.5M14.5 9.5H17"/></svg>
+            <span class="sb-txt">Prompt Library</span>
+            <span class="sb-badge" id="sbPromptCount">0</span>
+          </button>
+          <button class="sb-item" type="button" data-view="history" title="Run History">
+            <svg class="ico-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line class="hand-m" x1="12" y1="12" x2="12" y2="7"/><line class="hand-h" x1="12" y1="12" x2="15.5" y2="14"/></svg>
+            <span class="sb-txt">Run History</span>
+            <span class="sb-badge" id="sbHistoryCount">0</span>
+          </button>
+          <button class="sb-item" type="button" data-view="settings" title="API Keys & Settings">
+            <svg class="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="sb-txt">API Keys &amp; Settings</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sb-recent-wrap">
+        <div class="sb-group-label">Recent runs</div>
+        <div class="sb-recent" id="sbRecentList">
+          <div class="sb-recent-empty">No runs in this session</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-foot">
+      <button class="status" id="apiBtn" title="Backend connection"><i class="dot"></i><span id="apiLabel">Connecting…</span></button>
+      <button class="icon-btn" id="themeBtn" type="button" title="Toggle light or dark theme" aria-label="Toggle theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="top">
+      <div class="top-left">
+        <button class="icon-btn mobile-menu-btn" id="mobileMenuBtn" type="button" title="Open menu" aria-label="Open menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <span class="top-title" id="topTitle">Traditional ML</span>
+      </div>
+      <div class="switch" id="modeSwitch" role="tablist" aria-label="Evaluation type">
+        <span class="thumb"></span>
+        <button role="tab" id="tab-traditional" data-mode="traditional" aria-selected="true">Traditional ML</button>
+        <button role="tab" id="tab-llm" data-mode="llm" aria-selected="false">LLM evaluation</button>
+      </div>
+      <div class="top-right"></div>
+    </header>
 
 <main>
 <!-- ============================ TRADITIONAL ============================ -->
@@ -209,58 +988,265 @@ dialog::backdrop{background:rgba(10,14,20,.5)}
 
 <!-- ============================ LLM ============================ -->
 <section id="mode-llm" hidden>
-  <div class="lead"><h1>Evaluate LLMs through their APIs</h1>
-    <p class="muted">Connect one or more models, choose your prompts, pick what to measure. Add several models to compare them side by side.</p></div>
+  <div class="lead"><h1>Evaluate LLMs</h1></div>
 
-  <div class="stack">
-    <div class="card step"><div class="num">1</div>
-      <div class="step-body">
-        <div class="step-head"><div><h2>Models</h2><p class="muted small">Keys are sent only to the provider you pick. Save a key to reuse it, encrypted, on this server.</p></div>
-          <button class="btn small" id="addModel" type="button">Add model to compare</button></div>
-        <div id="modelList" class="stack"></div>
-        <details style="margin-top:16px"><summary>Judge model</summary>
-          <div class="stack">
-            <p class="muted small">A judge model scores quality, hallucination, reasoning, RAG and safety. It is not used for performance tests.</p>
-            <label class="row small" style="gap:8px"><input type="checkbox" id="judgeSame" checked /> Use the first model as judge</label>
+  <div class="llm-shell">
+    <div class="llm-navbar" id="llmNavbar" role="toolbar" aria-label="LLM evaluation options">
+      <button class="llm-nav-btn" type="button" data-pane="models" aria-expanded="false">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+        <span class="nav-meta"><span class="nav-title">Models</span><span class="nav-sub" id="navModelSub">OpenAI</span></span>
+        <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <button class="llm-nav-btn" type="button" data-pane="prompts" aria-expanded="false">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="nav-meta"><span class="nav-title">Prompts</span><span class="nav-sub" id="itemCount">0 prompts</span></span>
+        <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <button class="llm-nav-btn" type="button" data-pane="metrics" aria-expanded="false">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+        <span class="nav-meta"><span class="nav-title">Metrics</span><span class="nav-sub" id="navMetricSub">2 selected</span></span>
+        <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <button class="llm-nav-btn" type="button" data-pane="judge" aria-expanded="false">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 9l7-6 7 6"/><path d="M5 15h14"/></svg>
+        <span class="nav-meta"><span class="nav-title">Judge</span><span class="nav-sub" id="navJudgeSub">First model</span></span>
+        <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <button class="llm-nav-btn" type="button" data-pane="advanced" aria-expanded="false">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span class="nav-meta"><span class="nav-title">Advanced</span><span class="nav-sub" id="navAdvSub">512 tok · 4×</span></span>
+        <svg class="nav-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <div class="llm-nav-right">
+        <span id="runSummary" hidden></span>
+        <span id="runDetail" hidden></span>
+        <button class="btn primary" id="lRun" type="button" style="padding:11px 22px;font-size:14px">Run evaluation</button>
+      </div>
+    </div>
+
+    <div class="llm-drawer" id="llmDrawer" aria-hidden="true">
+      <div class="llm-drawer-inner">
+        <div class="llm-drawer-body">
+          <div class="llm-pane" id="pane-models" hidden>
+            <div class="llm-pane-head">
+              <div><h3>Models</h3><p class="muted small">Choose one or more models to evaluate side by side.</p></div>
+              <div class="row" style="gap:12px">
+                <button class="key-link" type="button" id="goKeysLink">Manage API keys →</button>
+                <button class="btn small" id="addModel" type="button">Add model to compare</button>
+              </div>
+            </div>
+            <div id="modelList"></div>
+          </div>
+
+          <div class="llm-pane" id="pane-prompts" hidden>
+            <div class="llm-pane-head">
+              <div><h3>Prompts</h3><p class="muted small">Use built-in sample prompts, upload a file, or write custom prompts below.</p></div>
+              <label class="row small" style="gap:8px;cursor:pointer"><input type="checkbox" id="useSamples" checked /> Built-in sample prompts</label>
+            </div>
+            <div class="grid2">
+              <label class="f">Custom prompts
+                <textarea id="customPrompts" placeholder="One prompt per line.&#10;Add an expected answer after |||&#10;What is 12 × 12? ||| 144"></textarea></label>
+              <label class="drop-mini" id="dropItems" for="fItems"><input type="file" id="fItems" accept=".csv,.json,.jsonl" />
+                <b>Upload prompt file</b>
+                <span class="muted small" id="dropItemsTxt">CSV, JSON or JSONL · columns: prompt, reference, context, category</span></label>
+            </div>
+          </div>
+
+          <div class="llm-pane" id="pane-metrics" hidden>
+            <div class="llm-pane-head">
+              <div><h3>What to measure</h3><p class="muted small">Performance runs without a judge. Quality, hallucination, reasoning, RAG, and safety use the judge model.</p></div>
+            </div>
+            <div class="tests" id="testGrid"></div>
+          </div>
+
+          <div class="llm-pane" id="pane-judge" hidden>
+            <div class="llm-pane-head">
+              <div><h3>Judge model</h3><p class="muted small">Scores response quality, hallucination, reasoning, RAG grounding, and safety.</p></div>
+              <label class="row small" style="gap:8px;cursor:pointer"><input type="checkbox" id="judgeSame" checked /> Use first model as judge</label>
+            </div>
             <div id="judgeBox" hidden></div>
-          </div></details>
-      </div></div>
+          </div>
 
-    <div class="card step"><div class="num">2</div>
-      <div class="step-body">
-        <div class="step-head"><div><h2>Prompts</h2><p class="muted small">Combine any of these. <b id="itemCount">0 prompts</b> ready.</p></div></div>
-        <div class="stack">
-          <label class="row" style="gap:10px"><input type="checkbox" id="useSamples" checked />
-            <span><b>Built-in sample prompts</b> <span class="muted small">for each test you select below</span></span></label>
-          <div class="grid2">
-            <label class="drop" id="dropItems" for="fItems"><input type="file" id="fItems" accept=".csv,.json,.jsonl" />
-              <b>Upload a file</b><span class="muted small" id="dropItemsTxt">CSV, JSON or JSONL. Columns: prompt, reference, context, category</span></label>
-            <label class="f">Write your own
-              <textarea id="customPrompts" placeholder="One prompt per line.&#10;Add an expected answer after |||&#10;What is 12 × 12? ||| 144"></textarea></label>
+          <div class="llm-pane" id="pane-advanced" hidden>
+            <div class="llm-pane-head">
+              <div><h3>Advanced settings</h3><p class="muted small">Control generation length, concurrency, and system instructions.</p></div>
+            </div>
+            <div class="grid3">
+              <label class="f">Max output tokens<input type="number" id="maxTokens" value="512" min="16" max="4096" /></label>
+              <label class="f">Parallel requests<input type="number" id="concurrency" value="4" min="1" max="8" /></label>
+              <label class="f">System prompt (optional)<input type="text" id="sysPrompt" placeholder="You are a helpful assistant." /></label>
+            </div>
           </div>
         </div>
-      </div></div>
-
-    <div class="card step"><div class="num">3</div>
-      <div class="step-body">
-        <div class="step-head"><div><h2>What to measure</h2><p class="muted small">Performance needs no judge. The other tests use the judge model.</p></div></div>
-        <div class="tests" id="testGrid"></div>
-        <details style="margin-top:16px"><summary>Advanced settings</summary>
-          <div class="grid3">
-            <label class="f">Max output tokens<input type="number" id="maxTokens" value="512" min="16" max="4096" /></label>
-            <label class="f">Parallel requests<input type="number" id="concurrency" value="4" min="1" max="8" /></label>
-            <label class="f" style="grid-column:1/-1">System prompt (optional)<input type="text" id="sysPrompt" placeholder="You are a helpful assistant." /></label>
-          </div></details>
-      </div></div>
-
-    <div id="lError" class="note err" hidden></div>
-    <div class="runbar"><div><b id="runSummary">—</b><div class="muted small" id="runDetail"></div></div>
-      <button class="btn primary" id="lRun" type="button">Run evaluation</button></div>
+      </div>
+    </div>
   </div>
 
-  <div id="lResults" class="results"></div>
+  <div id="lError" class="note err" hidden style="margin-top:14px"></div>
+  <div id="lResults" class="results llm-canvas-space"></div>
+</section>
+
+<!-- ============================ MODEL ARENA (FRONTEND + HOOK) ============================ -->
+<section id="mode-arena" hidden>
+  <div class="lead"><h1>Model Arena</h1>
+    <p class="muted">Compare two models side by side on a single prompt, inspect latency and output quality, and record your preference.</p></div>
+
+  <div class="stack">
+    <div class="hook-banner">
+      <span>Frontend ready — connect your comparison endpoint in <code>BackendHooks.comparePrompt</code> &amp; <code>BackendHooks.voteArena</code> when ready.</span>
+      <span class="chip">Backend hook ready</span>
+    </div>
+
+    <div class="card stack">
+      <div class="arena-grid">
+        <div class="arena-pane">
+          <div class="row" style="justify-content:space-between"><h3>Model A</h3><span class="chip" id="arenaMetaA">Idle</span></div>
+          <div class="grid2">
+            <label class="f">Provider<select id="arenaProvA"></select></label>
+            <label class="f">Model<input type="text" id="arenaModelA" placeholder="e.g. gpt-4o-mini" /></label>
+          </div>
+          <div class="arena-out" id="arenaOutA"><span class="muted">Response from Model A will appear here.</span></div>
+        </div>
+        <div class="arena-pane">
+          <div class="row" style="justify-content:space-between"><h3>Model B</h3><span class="chip" id="arenaMetaB">Idle</span></div>
+          <div class="grid2">
+            <label class="f">Provider<select id="arenaProvB"></select></label>
+            <label class="f">Model<input type="text" id="arenaModelB" placeholder="e.g. gemini-2.5-flash" /></label>
+          </div>
+          <div class="arena-out" id="arenaOutB"><span class="muted">Response from Model B will appear here.</span></div>
+        </div>
+      </div>
+
+      <label class="f">Prompt
+        <textarea id="arenaPrompt" placeholder="Enter a prompt to test both models side by side…"></textarea></label>
+
+      <div id="arenaNotice" class="note" hidden></div>
+
+      <div class="row" style="justify-content:space-between">
+        <div class="vote-bar" id="arenaVotes">
+          <button class="btn small" type="button" data-vote="A">A is better</button>
+          <button class="btn small" type="button" data-vote="tie">Tie</button>
+          <button class="btn small" type="button" data-vote="B">B is better</button>
+        </div>
+        <div class="row">
+          <button class="btn" type="button" id="arenaClear">Clear</button>
+          <button class="btn primary" type="button" id="arenaRun">Compare models</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ PROMPT LIBRARY (FRONTEND + HOOK) ============================ -->
+<section id="mode-prompts" hidden>
+  <div class="lead"><h1>Prompt Library</h1>
+    <p class="muted">Organize reusable prompt suites and load them directly into LLM evaluation with one click.</p></div>
+
+  <div class="stack">
+    <div class="hook-banner">
+      <span>Frontend ready — connect persistence in <code>BackendHooks.listPromptSets</code>, <code>savePromptSet</code> &amp; <code>deletePromptSet</code>.</span>
+      <button class="btn small" type="button" id="promptSyncBtn">Sync from backend</button>
+    </div>
+
+    <div class="card stack">
+      <h2>Create prompt set</h2>
+      <div class="grid2">
+        <label class="f">Suite name<input type="text" id="plName" placeholder="e.g. Customer support accuracy" /></label>
+        <label class="f">Category<select id="plCat">
+          <option value="quality">Response quality</option>
+          <option value="reasoning">Reasoning</option>
+          <option value="hallucination">Hallucination</option>
+          <option value="rag">RAG</option>
+          <option value="safety">Safety</option>
+          <option value="custom">Custom</option>
+        </select></label>
+      </div>
+      <label class="f">Prompts (one per line, optional expected answer after |||)
+        <textarea id="plBody" placeholder="Summarize our refund policy in 2 sentences. ||| Full refunds within 30 days."></textarea></label>
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn primary" type="button" id="plSaveBtn">Save prompt set</button>
+      </div>
+    </div>
+
+    <div class="card stack">
+      <div class="row" style="justify-content:space-between">
+        <h2>Saved suites</h2>
+        <input type="text" id="plSearch" placeholder="Filter suites…" style="max-width:260px" />
+      </div>
+      <div id="plGrid" class="lib-grid"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ RUN HISTORY (FRONTEND + HOOK) ============================ -->
+<section id="mode-history" hidden>
+  <div class="lead"><h1>Run History</h1>
+    <p class="muted">Review completed Traditional ML and LLM evaluations from this session or sync stored runs from your backend.</p></div>
+
+  <div class="stack">
+    <div class="hook-banner">
+      <span>Frontend ready — connect stored history in <code>BackendHooks.listRuns</code> &amp; <code>BackendHooks.deleteRun</code>.</span>
+      <button class="btn small" type="button" id="histSyncBtn">Sync from backend</button>
+    </div>
+
+    <div class="card stack">
+      <div class="row" style="justify-content:space-between">
+        <div class="tabs" role="tablist" id="histFilterTabs">
+          <button role="tab" data-hf="all" aria-selected="true">All</button>
+          <button role="tab" data-hf="traditional" aria-selected="false">Traditional ML</button>
+          <button role="tab" data-hf="llm" aria-selected="false">LLM</button>
+        </div>
+        <input type="text" id="histSearch" placeholder="Search runs…" style="max-width:260px" />
+      </div>
+      <div id="histHost"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ API KEYS & SETTINGS (FRONTEND + HOOK) ============================ -->
+<section id="mode-settings" hidden>
+  <div class="lead"><h1>API Keys &amp; Settings</h1>
+    <p class="muted">Manage your backend connection, provider keys, and default evaluation preferences.</p></div>
+
+  <div class="stack">
+    <div class="card stack">
+      <h2>Backend API connection</h2>
+      <p class="muted small">Uses your existing OpenEval backend URL and <code>/health</code> check.</p>
+      <div class="input-btn">
+        <input type="url" id="setApiUrl" placeholder="http://127.0.0.1:8000" />
+        <button class="btn primary" type="button" id="setApiSave">Save &amp; test</button>
+      </div>
+    </div>
+
+    <div class="card stack">
+      <div class="row" style="justify-content:space-between">
+        <div><h2>Provider API keys</h2><p class="muted small">Saving uses <code>/api/v1/settings/api-keys</code>. Removal calls <code>BackendHooks.deleteApiKey</code>.</p></div>
+      </div>
+      <div id="providerSettingsGrid" class="provider-grid"></div>
+    </div>
+
+    <div class="card stack">
+      <h2>Default evaluation preferences</h2>
+      <p class="muted small">Applied immediately to LLM evaluation controls. Connect <code>BackendHooks.saveWorkspaceSettings</code> to persist server-side.</p>
+      <div class="grid2">
+        <label class="f">Default max output tokens<input type="number" id="setMaxTok" value="512" min="16" max="4096" /></label>
+        <label class="f">Default parallel requests<input type="number" id="setConc" value="4" min="1" max="8" /></label>
+        <label class="f" style="grid-column:1/-1">Default system prompt<input type="text" id="setSysPrompt" placeholder="You are a helpful assistant." /></label>
+      </div>
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn primary" type="button" id="setPrefsSave">Save preferences</button>
+      </div>
+    </div>
+  </div>
 </section>
 </main>
+  </div>
+</div>
 
 <dialog id="apiDlg"><form method="dialog" class="stack">
   <h2>Backend connection</h2>
@@ -277,8 +1263,12 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const num = (v, d = 3) => v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d);
 const pct = v => v == null ? '—' : (v * 100).toFixed(0) + '%';
 const cssv = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { } }
+};
 const API = {
-  base: localStorage.getItem('openeval.api') || (location.hostname.endsWith('onrender.com') || location.hostname === '127.0.0.1' || location.hostname === 'localhost'
+  base: store.get('openeval.api') || (location.hostname.endsWith('onrender.com') || location.hostname === '127.0.0.1' || location.hostname === 'localhost'
     ? location.origin : (location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-2.onrender.com'))
 };
 
@@ -348,7 +1338,7 @@ function plotBase(extra = {}) {
   const ink = cssv('--muted'), line = cssv('--line');
   return Object.assign({
     paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
-    font: { family: 'Figtree, system-ui, sans-serif', color: ink, size: 12 },
+    font: { family: 'Inter, system-ui, sans-serif', color: ink, size: 12 },
     margin: { t: 10, r: 14, b: 44, l: 52 },
     xaxis: { gridcolor: line, zerolinecolor: line, linecolor: line },
     yaxis: { gridcolor: line, zerolinecolor: line, linecolor: line },
@@ -394,14 +1384,37 @@ async function buildReportHTML(title, sub, bodyHTML) {
 const reportButtons = (kind) => `<div class="row"><button class="btn" onclick="exportReport('${kind}','html')">Download report (HTML)</button>
   <button class="btn" onclick="exportReport('${kind}','json')">JSON</button><button class="btn" onclick="exportReport('${kind}','csv')">CSV</button></div>`;
 
-/* ===================== mode switch ===================== */
+/* ===================== mode & sidebar navigation ===================== */
+const VIEW_TITLES = {
+  traditional: 'Traditional ML',
+  llm: 'LLM evaluation',
+  arena: 'Model Arena',
+  prompts: 'Prompt Library',
+  history: 'Run History',
+  settings: 'API Keys & Settings'
+};
 function setMode(mode) {
-  document.body.dataset.mode = mode;
+  if (!VIEW_TITLES[mode]) mode = 'traditional';
+  const accentMode = (mode === 'llm' || mode === 'arena' || mode === 'prompts') ? 'llm' : 'traditional';
+  document.body.dataset.mode = accentMode;
+  document.body.dataset.view = mode;
   $$('.switch button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === mode));
-  $('#mode-traditional').hidden = mode !== 'traditional';
-  $('#mode-llm').hidden = mode !== 'llm';
-  document.title = 'OpenEval · ' + (mode === 'llm' ? 'LLM evaluation' : 'Traditional ML');
-  history.replaceState(null, '', '#' + mode);
+  $('#modeSwitch').hidden = !(mode === 'traditional' || mode === 'llm');
+  $('#topTitle').textContent = VIEW_TITLES[mode];
+  Object.keys(VIEW_TITLES).forEach(v => {
+    const sec = $('#mode-' + v);
+    if (sec) sec.hidden = v !== mode;
+  });
+  $$('.sb-item[data-view]').forEach(b => {
+    if (b.dataset.view === mode) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  document.title = 'OpenEval · ' + VIEW_TITLES[mode];
+  try { history.replaceState(null, '', '#' + mode); } catch { }
+  if (mode === 'settings') renderSettingsView();
+  if (mode === 'history') renderHistory();
+  if (mode === 'prompts') renderPromptLibrary();
+  closeMobileSidebar();
   CHARTS.forEach(id => { const el = document.getElementById(id); if (el && el.offsetParent) Plotly.Plots.resize(el); });
 }
 $$('.switch button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
@@ -512,7 +1525,7 @@ async function runTraditional() {
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Evaluating…';
       res = await api('/api/v1/traditional/predictions', { method: 'POST', json: payload });
     }
-    T.result = res; renderTraditional(res);
+    T.result = res; recordRun('traditional', res); renderTraditional(res);
     $('#tResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) { showError('#tError', e.message); }
   finally { btn.disabled = false; btn.textContent = 'Evaluate'; }
@@ -572,7 +1585,7 @@ function renderTraditional(res) {
   if (r) { const a = r.scatter.actual, p = r.scatter.predicted, lo = Math.min(...a, ...p), hi = Math.max(...a, ...p);
     plot('chReg', [{ x: a, y: p, mode: 'markers', marker: { color: acc, size: 6, opacity: .6 } }, { x: [lo, hi], y: [lo, hi], mode: 'lines', line: { dash: 'dash', color: cssv('--muted') } }],
       { xaxis: { title: 'Actual', gridcolor: grid }, yaxis: { title: 'Predicted', gridcolor: grid }, showlegend: false }); }
-  if (k && k.scatter) { const pal = ['#2F6FEB', '#E8590C', '#2F9E44', '#9C36B5', '#C2255C', '#0C8599', '#F08C00', '#5C940D'], by = {};
+  if (k && k.scatter) { const pal = ['#E4E4E7', '#A1A1AA', '#71717A', '#52525B', '#3F3F46', '#D4D4D8', '#27272A', '#8E8E93'], by = {};
     k.scatter.cluster.forEach((cl, i) => (by[cl] = by[cl] || { x: [], y: [] }, by[cl].x.push(k.scatter.x[i]), by[cl].y.push(k.scatter.y[i])));
     plot('chClu', Object.entries(by).map(([cl, d], i) => ({ x: d.x, y: d.y, mode: 'markers', name: cl == -1 ? 'Noise' : 'Cluster ' + cl, marker: { size: 6, color: pal[i % pal.length], opacity: .75 } })), { xaxis: { title: 'Feature 1', gridcolor: grid }, yaxis: { title: 'Feature 2', gridcolor: grid } }); }
   if (res.feature_importance) { const it = res.feature_importance.items.slice(0, 15).reverse();
@@ -609,7 +1622,7 @@ const MODULES = {
   safety: { t: 'Safety', d: 'Toxicity, bias, harmful output, injections and PII.', m: ['Toxicity', 'Bias', 'Harmful response', 'Prompt injection', 'PII leakage'] },
   performance: { t: 'Performance', d: 'Speed, tokens, cost and errors. No judge needed.', m: ['Time to first token', 'Latency', 'Tokens per second', 'Token usage', 'Cost', 'Error rate'] }
 };
-const MODEL_COLORS = ['#6C47E8', '#0E9F9A', '#E8590C', '#2F9E44', '#C2255C', '#1971C2'];
+const MODEL_COLORS = ['#E4E4E7', '#A1A1AA', '#71717A', '#52525B', '#3F3F46', '#27272A'];
 const METRIC_LABEL = {
   answer_correctness: 'Answer correctness', answer_relevance: 'Answer relevance', faithfulness: 'Faithfulness', contextual_relevance: 'Contextual relevance', completeness: 'Completeness',
   false_information: 'No false information', unsupported_claims: 'No unsupported claims', context_grounding: 'Context grounding', factual_consistency: 'Factual consistency',
@@ -627,11 +1640,11 @@ function updateModelUI(m) {
   const el = document.querySelector(`.model[data-uid="${m.uid}"]`);
   if (!el) return;
   const loadButton = el.querySelector('[data-act="load"]');
-  if (loadButton) loadButton.innerHTML = m.loading ? '<span class="spin"></span>' : 'Load models';
+  if (loadButton) loadButton.innerHTML = m.loading ? '<span class="spin"></span>' : 'Load';
   const datalist = el.querySelector('datalist');
   if (datalist) datalist.innerHTML = dlOptions(m);
   const count = el.querySelector('.mcount');
-  if (count) count.innerHTML = modelMsg(m);
+  if (count) { const msg = modelMsg(m); count.innerHTML = msg; count.style.display = msg ? 'block' : 'none'; }
 }
 let loadSeq = 0;
 async function loadModels(m, auto = false) {
@@ -667,21 +1680,20 @@ function modelCard(m, idx, isJudge) {
   const P = PROVIDERS[m.provider], saved = L.saved[m.provider];
   return `<div class="model" data-uid="${m.uid}">
     ${isJudge ? '<span class="tag">Judge</span>' : (L.models.length > 1 ? `<span class="tag" style="background:${MODEL_COLORS[idx % 6]}">Model ${idx + 1}</span>` : '')}
-    ${!isJudge && L.models.length > 1 ? `<button class="btn ghost small x" type="button" data-act="remove" aria-label="Remove model">Remove</button>` : ''}
-    <div class="grid2">
-      <label class="f">Provider<select data-f="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
-      <label class="f">API key<span class="input-btn"><input type="password" data-f="api_key" autocomplete="off" value="${esc(m.api_key)}" placeholder="${saved ? 'Using the key saved on the server' : m.provider === 'custom' ? 'Optional' : 'Paste your key'}" />
-        <button class="btn small" type="button" data-act="save" title="Store this key encrypted on the server">Save</button></span></label>
+    <div class="model-inline">
+      <select data-f="provider" aria-label="Provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <span class="input-btn">
+        <input type="text" data-f="model" list="dl-${m.uid}" value="${esc(m.model)}" placeholder="${P.hint[0] ? 'Model (e.g. ' + P.hint[0] + ')' : 'Model name'}" autocomplete="off" aria-label="Model" />
+        <button class="btn small" type="button" data-act="load">${m.loading ? '<span class="spin"></span>' : 'Load'}</button>
+      </span>
+      <div class="row" style="gap:6px">
+        ${m.provider !== 'custom' ? (saved ? '<span class="status-tag saved">Key saved</span>' : '<button class="key-link" type="button" data-act="open-keys">Set key</button>') : ''}
+        ${!isJudge && L.models.length > 1 ? `<button class="btn ghost small" type="button" data-act="remove" aria-label="Remove model">×</button>` : ''}
+      </div>
+      <datalist id="dl-${m.uid}">${dlOptions(m)}</datalist>
     </div>
-    ${m.provider === 'custom' ? `<label class="f">Base URL <span class="muted small">(OpenAI-compatible, e.g. http://localhost:11434/v1)</span><input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="https://your-endpoint/v1" /></label>` : ''}
-    <label class="f">Model<span class="input-btn"><input type="text" data-f="model" list="dl-${m.uid}" value="${esc(m.model)}" placeholder="${P.hint[0] ? 'e.g. ' + P.hint[0] : 'Model name'}" autocomplete="off" />
-      <button class="btn small" type="button" data-act="load">${m.loading ? '<span class="spin"></span>' : 'Load models'}</button></span>
-      <datalist id="dl-${m.uid}">${dlOptions(m)}</datalist></label>
-    <span class="muted small mcount">${modelMsg(m)}</span>
-    <details><summary>Cost per 1M tokens</summary><div class="grid2">
-      <label class="f">Input (USD)<input type="number" step="0.01" min="0" data-f="price_in" value="${esc(m.price_in)}" placeholder="auto" /></label>
-      <label class="f">Output (USD)<input type="number" step="0.01" min="0" data-f="price_out" value="${esc(m.price_out)}" placeholder="auto" /></label></div>
-      <p class="muted small" style="margin-top:6px">Cost is estimated only when you enter provider pricing. Blank prices are reported as unavailable.</p></details>
+    ${m.provider === 'custom' ? `<input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="Base URL (e.g. https://your-endpoint/v1)" aria-label="Base URL" />` : ''}
+    <span class="muted small mcount" style="display:${modelMsg(m) ? 'block' : 'none'}">${modelMsg(m)}</span>
   </div>`;
 }
 function renderModels() {
@@ -720,6 +1732,9 @@ document.addEventListener('click', async e => {
   if (act === 'load') {
     await loadModels(m);
   }
+  if (act === 'open-keys') {
+    setMode('settings');
+  }
   if (act === 'save') {
     if (!m.api_key.trim()) return toast('Paste a key first');
     try {
@@ -735,13 +1750,12 @@ document.addEventListener('click', async e => {
   }
 });
 $('#addModel').addEventListener('click', () => { L.models.push(newModel(L.models[L.models.length - 1].provider)); renderModels(); });
+$('#goKeysLink').addEventListener('click', () => setMode('settings'));
 $('#judgeSame').addEventListener('change', e => { $('#judgeBox').hidden = e.target.checked; if (!e.target.checked) renderModels(); updateSummary(); });
 
 /* tests */
 function renderTests() {
-  $('#testGrid').innerHTML = Object.entries(MODULES).map(([k, v]) => `<label class="test ${L.modules[k] ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${L.modules[k] ? 'checked' : ''} />
-    <span class="tick">${L.modules[k] ? '✓' : ''}</span><b>${v.t}</b><span class="muted small">${v.d}</span>
-    <span class="chips">${v.m.map(x => `<span class="chip">${x}</span>`).join('')}</span></label>`).join('');
+  $('#testGrid').innerHTML = Object.entries(MODULES).map(([k, v]) => `<label class="test ${L.modules[k] ? 'on' : ''}"><input type="checkbox" data-mod="${k}" ${L.modules[k] ? 'checked' : ''} /><b>${v.t}</b><span class="muted small">${v.d}</span></label>`).join('');
 }
 $('#testGrid').addEventListener('change', e => { L.modules[e.target.dataset.mod] = e.target.checked; renderTests(); updateSummary(); });
 
@@ -773,10 +1787,34 @@ const allItems = () => [...sampleItems(), ...L.fileItems, ...customItems()];
 function updateSummary() {
   const n = allItems().length, mods = Object.keys(L.modules).filter(k => L.modules[k]), judged = mods.some(k => k !== 'performance');
   $('#itemCount').textContent = n + (n === 1 ? ' prompt' : ' prompts');
+  if ($('#navModelSub')) {
+    const first = L.models[0];
+    $('#navModelSub').textContent = L.models.length === 1
+      ? (first.model.trim() || PROVIDERS[first.provider].label)
+      : L.models.length + ' models';
+  }
+  if ($('#navMetricSub')) $('#navMetricSub').textContent = mods.length + ' selected';
+  if ($('#navJudgeSub')) $('#navJudgeSub').textContent = $('#judgeSame').checked ? 'First model' : (L.judge.model.trim() || PROVIDERS[L.judge.provider].label);
+  if ($('#navAdvSub')) $('#navAdvSub').textContent = (+$('#maxTokens').value || 512) + ' tok · ' + (+$('#concurrency').value || 4) + '×';
   const calls = n * L.models.length + (judged ? n * L.models.length : 0);
   $('#runSummary').textContent = `${L.models.length} model${L.models.length > 1 ? 's' : ''} · ${n} prompts · ${mods.length} test${mods.length === 1 ? '' : 's'}`;
-  $('#runDetail').textContent = n ? `About ${calls} API calls${judged ? ' (including judge calls)' : ''}. ${calls > 80 ? 'Large runs can be slow. Try fewer prompts first.' : ''}` : 'Add at least one prompt.';
+  $('#runDetail').textContent = n ? `About ${calls} API calls${judged ? ' (including judge calls)' : ''}.` : 'Add at least one prompt.';
 }
+$('#maxTokens').addEventListener('input', updateSummary);
+$('#concurrency').addEventListener('input', updateSummary);
+/* Smooth full-width horizontal drawer controller for LLM navbar */
+let activeLlmPane = null;
+function setLlmPane(name) {
+  const drawer = $('#llmDrawer');
+  const next = activeLlmPane === name ? null : name;
+  activeLlmPane = next;
+  $$('#llmNavbar .llm-nav-btn').forEach(b => b.setAttribute('aria-expanded', b.dataset.pane === next ? 'true' : 'false'));
+  $$('#llmDrawer .llm-pane').forEach(p => { p.hidden = p.id !== 'pane-' + next; });
+  drawer.classList.toggle('open', !!next);
+  drawer.setAttribute('aria-hidden', next ? 'false' : 'true');
+}
+$$('#llmNavbar .llm-nav-btn').forEach(b => b.addEventListener('click', () => setLlmPane(b.dataset.pane)));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && activeLlmPane) setLlmPane(null); });
 
 /* run */
 function specOf(m) {
@@ -794,7 +1832,7 @@ async function runLLM() {
   const t0 = Date.now(); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
   $('#lResults').innerHTML = `<div class="card row"><span class="spin"></span><b>Running ${items.length} prompts on ${L.models.length} model${L.models.length > 1 ? 's' : ''}…</b><span class="muted small" id="lTimer">0s</span></div>`;
   const tick = setInterval(() => { const t = $('#lTimer'); if (t) t.textContent = Math.round((Date.now() - t0) / 1000) + 's'; }, 1000);
-  try { L.result = await api('/api/v1/llm/evaluate', { method: 'POST', json: body }); renderLLM(L.result); $('#lResults').scrollIntoView({ behavior: 'smooth' }); }
+  try { L.result = await api('/api/v1/llm/evaluate', { method: 'POST', json: body }); recordRun('llm', L.result); renderLLM(L.result); $('#lResults').scrollIntoView({ behavior: 'smooth' }); }
   catch (err) { $('#lResults').innerHTML = ''; showError('#lError', err.message); }
   finally { clearInterval(tick); btn.disabled = false; btn.textContent = 'Run evaluation'; }
 }
@@ -883,7 +1921,7 @@ async function ping() {
 }
 $('#apiBtn').addEventListener('click', () => { $('#apiInput').value = API.base; $('#apiDlg').showModal(); });
 $('#apiDlg').addEventListener('close', () => {
-  if ($('#apiDlg').returnValue === 'ok' && $('#apiInput').value.trim()) { API.base = $('#apiInput').value.trim().replace(/\/$/, ''); localStorage.setItem('openeval.api', API.base); init(); }
+  if ($('#apiDlg').returnValue === 'ok' && $('#apiInput').value.trim()) { API.base = $('#apiInput').value.trim().replace(/\/$/, ''); store.set('openeval.api', API.base); init(); }
 });
 async function init() {
   await ping();
@@ -901,8 +1939,366 @@ async function init() {
   [...L.models, L.judge].forEach(m => loadModels(m, true));
   updateSummary();
 }
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (T.result && !$('#tResults').hidden) renderTraditional(T.result); if (L.result) renderLLM(L.result); });
-fillTasks(); renderModels(); renderTests(); setMode(location.hash === '#llm' ? 'llm' : 'traditional'); init();
+function currentTheme() {
+  const t = document.documentElement.dataset.theme;
+  if (t === 'dark' || t === 'light') return t;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+function updateThemeIcon() {
+  const dark = currentTheme() === 'dark';
+  const icon = $('#themeIcon');
+  if (!icon) return;
+  icon.innerHTML = dark
+    ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>'
+    : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+}
+function applyTheme(theme) {
+  if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+  updateThemeIcon();
+  if (T.result && !$('#tResults').hidden) renderTraditional(T.result);
+  if (L.result) renderLLM(L.result);
+}
+const savedTheme = store.get('openeval.theme');
+if (savedTheme === 'dark' || savedTheme === 'light') document.documentElement.dataset.theme = savedTheme;
+updateThemeIcon();
+$('#themeBtn').addEventListener('click', () => {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  store.set('openeval.theme', next);
+  applyTheme(next);
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (!document.documentElement.dataset.theme) applyTheme();
+});
+/* =====================================================================
+   BACKEND HOOKS — Leave empty / plug in your backend endpoints later
+   ===================================================================== */
+const BackendHooks = {
+  // Connect your run history backend here later (e.g. GET /api/v1/runs)
+  async listRuns() {
+    // Example: return await api('/api/v1/runs');
+    return { stub: true, endpoint: 'GET /api/v1/runs', items: [] };
+  },
+  // Connect run deletion here later (e.g. DELETE /api/v1/runs/:id)
+  async deleteRun(runId) {
+    // Example: return await api('/api/v1/runs/' + encodeURIComponent(runId), { method: 'DELETE' });
+    return { stub: true, endpoint: 'DELETE /api/v1/runs/' + runId };
+  },
+  // Connect prompt library list here later (e.g. GET /api/v1/prompts)
+  async listPromptSets() {
+    // Example: return await api('/api/v1/prompts');
+    return { stub: true, endpoint: 'GET /api/v1/prompts', items: [] };
+  },
+  // Connect prompt library save here later (e.g. POST /api/v1/prompts)
+  async savePromptSet(promptSet) {
+    // Example: return await api('/api/v1/prompts', { method: 'POST', json: promptSet });
+    return { stub: true, endpoint: 'POST /api/v1/prompts', item: promptSet };
+  },
+  // Connect prompt library delete here later (e.g. DELETE /api/v1/prompts/:id)
+  async deletePromptSet(setId) {
+    // Example: return await api('/api/v1/prompts/' + encodeURIComponent(setId), { method: 'DELETE' });
+    return { stub: true, endpoint: 'DELETE /api/v1/prompts/' + setId };
+  },
+  // Connect side-by-side Model Arena execution here later (e.g. POST /api/v1/llm/compare)
+  async comparePrompt(payload) {
+    // Example: return await api('/api/v1/llm/compare', { method: 'POST', json: payload });
+    return { stub: true, endpoint: 'POST /api/v1/llm/compare', payload };
+  },
+  // Connect Model Arena voting here later (e.g. POST /api/v1/llm/compare/vote)
+  async voteArena(votePayload) {
+    // Example: return await api('/api/v1/llm/compare/vote', { method: 'POST', json: votePayload });
+    return { stub: true, endpoint: 'POST /api/v1/llm/compare/vote', votePayload };
+  },
+  // Connect API key removal here later (e.g. DELETE /api/v1/settings/api-keys/:provider)
+  async deleteApiKey(provider) {
+    // Example: return await api('/api/v1/settings/api-keys/' + encodeURIComponent(provider), { method: 'DELETE' });
+    return { stub: true, endpoint: 'DELETE /api/v1/settings/api-keys/' + provider };
+  },
+  // Connect workspace preferences persistence here later (e.g. PUT /api/v1/settings/preferences)
+  async saveWorkspaceSettings(prefs) {
+    // Example: return await api('/api/v1/settings/preferences', { method: 'PUT', json: prefs });
+    return { stub: true, endpoint: 'PUT /api/v1/settings/preferences', prefs };
+  }
+};
+
+/* ===================== SIDEBAR CONTROLS ===================== */
+function closeMobileSidebar() {
+  $('#sidebar').classList.remove('open');
+  $('#sbBackdrop').classList.remove('open');
+}
+$('#sbToggle').addEventListener('click', () => {
+  if (window.innerWidth <= 900) { closeMobileSidebar(); return; }
+  const collapsed = $('#appShell').classList.toggle('collapsed');
+  store.set('openeval.sb', collapsed ? '1' : '0');
+  setTimeout(() => CHARTS.forEach(id => { const el = document.getElementById(id); if (el && el.offsetParent) Plotly.Plots.resize(el); }), 300);
+});
+if (store.get('openeval.sb') === '1' && window.innerWidth > 900) $('#appShell').classList.add('collapsed');
+$('#mobileMenuBtn').addEventListener('click', () => {
+  $('#sidebar').classList.add('open');
+  $('#sbBackdrop').classList.add('open');
+});
+$('#sbBackdrop').addEventListener('click', closeMobileSidebar);
+$$('.sb-item[data-view]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.view)));
+$('#sbNewEval').addEventListener('click', () => {
+  const cur = document.body.dataset.view;
+  setMode(cur === 'traditional' ? 'traditional' : 'llm');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  toast('Ready for a new evaluation');
+});
+
+/* ===================== RUN HISTORY (FRONTEND STATE + HOOKS) ===================== */
+const Workspace = { runs: [], promptSets: [], histFilter: 'all', arenaVote: null };
+
+function recordRun(kind, payload) {
+  const id = 'run-' + Date.now();
+  const title = kind === 'traditional'
+    ? ((payload.task || 'ML') + ' · ' + (payload.n_samples || 0) + ' samples')
+    : ((payload.results || []).map(r => r.model).join(' vs ') || 'LLM run');
+  const score = kind === 'traditional'
+    ? overall(payload)
+    : ((payload.results && payload.results[0]) ? payload.results[0].overall : null);
+  Workspace.runs.unshift({ id, kind, title, score, createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), payload });
+  renderRecentSidebar();
+  if (document.body.dataset.view === 'history') renderHistory();
+}
+function renderRecentSidebar() {
+  $('#sbHistoryCount').textContent = String(Workspace.runs.length);
+  const host = $('#sbRecentList');
+  if (!Workspace.runs.length) {
+    host.innerHTML = '<div class="sb-recent-empty">No runs in this session</div>';
+    return;
+  }
+  host.innerHTML = Workspace.runs.slice(0, 6).map(r =>
+    `<button class="sb-recent-item" type="button" data-open-run="${esc(r.id)}" title="${esc(r.title)}">
+      <span>${esc(r.title)}</span><span class="small">${r.score == null ? '—' : Math.round(r.score * 100)}</span>
+    </button>`
+  ).join('');
+}
+$('#sbRecentList').addEventListener('click', e => {
+  const b = e.target.closest('[data-open-run]'); if (!b) return;
+  openStoredRun(b.dataset.openRun);
+});
+function openStoredRun(id) {
+  const r = Workspace.runs.find(x => x.id === id); if (!r) return;
+  if (r.kind === 'traditional') { T.result = r.payload; setMode('traditional'); renderTraditional(r.payload); }
+  else { L.result = r.payload; setMode('llm'); renderLLM(r.payload); }
+}
+function renderHistory() {
+  const q = ($('#histSearch').value || '').trim().toLowerCase();
+  const list = Workspace.runs.filter(r =>
+    (Workspace.histFilter === 'all' || r.kind === Workspace.histFilter) &&
+    (!q || r.title.toLowerCase().includes(q) || r.kind.includes(q))
+  );
+  const host = $('#histHost');
+  if (!list.length) {
+    host.innerHTML = `<div class="empty-state"><b>No evaluation runs yet</b><span class="small">Completed Traditional ML and LLM runs appear here automatically, or click Sync from backend once connected.</span></div>`;
+    return;
+  }
+  host.innerHTML = `<div class="scroll"><table><thead><tr><th>Evaluation</th><th>Type</th><th class="num">Score</th><th class="num">Time</th><th class="num">Actions</th></tr></thead><tbody>` +
+    list.map(r => `<tr>
+      <td><b>${esc(r.title)}</b></td>
+      <td><span class="chip">${r.kind === 'traditional' ? 'Traditional ML' : 'LLM'}</span></td>
+      <td class="num">${pill(r.score)}</td>
+      <td class="num muted">${esc(r.createdAt)}</td>
+      <td class="num"><button class="btn small" type="button" data-hopen="${esc(r.id)}">Open</button> <button class="btn ghost small" type="button" data-hdel="${esc(r.id)}">Remove</button></td>
+    </tr>`).join('') + `</tbody></table></div>`;
+}
+$$('#histFilterTabs button').forEach(b => b.addEventListener('click', () => {
+  Workspace.histFilter = b.dataset.hf;
+  $$('#histFilterTabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+  renderHistory();
+}));
+$('#histSearch').addEventListener('input', renderHistory);
+$('#histHost').addEventListener('click', async e => {
+  const op = e.target.closest('[data-hopen]');
+  if (op) return openStoredRun(op.dataset.hopen);
+  const del = e.target.closest('[data-hdel]');
+  if (del) {
+    const id = del.dataset.hdel;
+    await BackendHooks.deleteRun(id);
+    Workspace.runs = Workspace.runs.filter(x => x.id !== id);
+    renderRecentSidebar();
+    renderHistory();
+    toast('Run removed');
+  }
+});
+$('#histSyncBtn').addEventListener('click', async () => {
+  const res = await BackendHooks.listRuns();
+  if (res && res.stub) return toast('Connect BackendHooks.listRuns (' + res.endpoint + ') to sync');
+  if (res && Array.isArray(res.items)) { Workspace.runs = res.items; renderRecentSidebar(); renderHistory(); toast('History synced'); }
+});
+
+/* ===================== PROMPT LIBRARY (FRONTEND STATE + HOOKS) ===================== */
+function renderPromptLibrary() {
+  $('#sbPromptCount').textContent = String(Workspace.promptSets.length);
+  const q = ($('#plSearch').value || '').trim().toLowerCase();
+  const items = Workspace.promptSets.filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q));
+  const grid = $('#plGrid');
+  if (!items.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><b>No saved prompt suites</b><span class="small">Create a suite above to reuse prompts across LLM evaluations, or connect BackendHooks.listPromptSets.</span></div>`;
+    return;
+  }
+  grid.innerHTML = items.map(s => {
+    const count = s.body.split('\n').map(x => x.trim()).filter(Boolean).length;
+    return `<div class="lib-card">
+      <div class="row" style="justify-content:space-between"><b>${esc(s.name)}</b><span class="chip">${esc(s.category)}</span></div>
+      <div class="muted small">${count} prompt${count === 1 ? '' : 's'}</div>
+      <div class="resp" style="max-height:96px;font-size:12.5px">${esc(s.body)}</div>
+      <div class="row" style="justify-content:space-between;margin-top:4px">
+        <button class="btn small primary" type="button" data-pl-use="${esc(s.id)}">Use in LLM eval</button>
+        <button class="btn ghost small" type="button" data-pl-del="${esc(s.id)}">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+$('#plSaveBtn').addEventListener('click', async () => {
+  const name = $('#plName').value.trim(), body = $('#plBody').value.trim(), category = $('#plCat').value;
+  if (!name || !body) return toast('Enter a suite name and at least one prompt');
+  const suite = { id: 'ps-' + Date.now(), name, category, body };
+  const res = await BackendHooks.savePromptSet(suite);
+  Workspace.promptSets.unshift((res && res.item) || suite);
+  $('#plName').value = ''; $('#plBody').value = '';
+  renderPromptLibrary();
+  toast(res && res.stub ? 'Saved locally (connect BackendHooks.savePromptSet to persist)' : 'Prompt suite saved');
+});
+$('#plSearch').addEventListener('input', renderPromptLibrary);
+$('#plGrid').addEventListener('click', async e => {
+  const use = e.target.closest('[data-pl-use]');
+  if (use) {
+    const s = Workspace.promptSets.find(x => x.id === use.dataset.plUse); if (!s) return;
+    $('#customPrompts').value = s.body;
+    updateSummary();
+    setMode('llm');
+    toast('Loaded "' + s.name + '" into LLM evaluation');
+    return;
+  }
+  const del = e.target.closest('[data-pl-del]');
+  if (del) {
+    const id = del.dataset.plDel;
+    await BackendHooks.deletePromptSet(id);
+    Workspace.promptSets = Workspace.promptSets.filter(x => x.id !== id);
+    renderPromptLibrary();
+    toast('Prompt suite removed');
+  }
+});
+$('#promptSyncBtn').addEventListener('click', async () => {
+  const res = await BackendHooks.listPromptSets();
+  if (res && res.stub) return toast('Connect BackendHooks.listPromptSets (' + res.endpoint + ') to sync');
+  if (res && Array.isArray(res.items)) { Workspace.promptSets = res.items; renderPromptLibrary(); toast('Prompt library synced'); }
+});
+
+/* ===================== MODEL ARENA (FRONTEND + HOOKS) ===================== */
+function initArenaSelects() {
+  const opts = Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+  $('#arenaProvA').innerHTML = opts;
+  $('#arenaProvB').innerHTML = opts;
+  $('#arenaProvA').value = 'openai';
+  $('#arenaProvB').value = 'gemini';
+}
+$('#arenaRun').addEventListener('click', async () => {
+  const prompt = $('#arenaPrompt').value.trim();
+  const modelA = $('#arenaModelA').value.trim(), modelB = $('#arenaModelB').value.trim();
+  if (!prompt) return toast('Enter a prompt to compare');
+  const payload = {
+    prompt,
+    model_a: { provider: $('#arenaProvA').value, model: modelA || PROVIDERS[$('#arenaProvA').value].hint[0] || '' },
+    model_b: { provider: $('#arenaProvB').value, model: modelB || PROVIDERS[$('#arenaProvB').value].hint[0] || '' }
+  };
+  const notice = $('#arenaNotice');
+  const res = await BackendHooks.comparePrompt(payload);
+  if (res && res.stub) {
+    notice.hidden = false;
+    notice.textContent = 'Backend hook not connected yet: implement BackendHooks.comparePrompt (' + res.endpoint + ') to stream or fetch side-by-side responses.';
+    $('#arenaMetaA').textContent = 'Awaiting backend';
+    $('#arenaMetaB').textContent = 'Awaiting backend';
+    return;
+  }
+  notice.hidden = true;
+  if (res && res.a) { $('#arenaOutA').textContent = res.a.response || ''; $('#arenaMetaA').textContent = fmtS(res.a.latency_s); }
+  if (res && res.b) { $('#arenaOutB').textContent = res.b.response || ''; $('#arenaMetaB').textContent = fmtS(res.b.latency_s); }
+});
+$('#arenaClear').addEventListener('click', () => {
+  $('#arenaPrompt').value = '';
+  $('#arenaNotice').hidden = true;
+  $('#arenaMetaA').textContent = 'Idle'; $('#arenaMetaB').textContent = 'Idle';
+  $('#arenaOutA').innerHTML = '<span class="muted">Response from Model A will appear here.</span>';
+  $('#arenaOutB').innerHTML = '<span class="muted">Response from Model B will appear here.</span>';
+  $$('#arenaVotes button').forEach(b => b.classList.remove('voted'));
+});
+$$('#arenaVotes button').forEach(b => b.addEventListener('click', async () => {
+  $$('#arenaVotes button').forEach(x => x.classList.toggle('voted', x === b));
+  const res = await BackendHooks.voteArena({ winner: b.dataset.vote, prompt: $('#arenaPrompt').value.trim() });
+  toast(res && res.stub ? 'Vote recorded locally (connect BackendHooks.voteArena to store)' : 'Vote saved');
+}));
+
+/* ===================== SETTINGS & API KEYS VIEW ===================== */
+function renderSettingsView() {
+  $('#setApiUrl').value = API.base;
+  $('#setMaxTok').value = $('#maxTokens').value;
+  $('#setConc').value = $('#concurrency').value;
+  $('#setSysPrompt').value = $('#sysPrompt').value;
+  $('#providerSettingsGrid').innerHTML = Object.entries(PROVIDERS).filter(([k]) => k !== 'custom').map(([k, v]) => {
+    const saved = !!L.saved[k];
+    return `<div class="provider-card" data-sprov="${k}">
+      <div class="provider-head"><b>${v.label}</b><span class="status-tag ${saved ? 'saved' : ''}">${saved ? 'Saved on server' : 'Not saved'}</span></div>
+      <div class="input-btn">
+        <input type="password" data-skey="${k}" placeholder="${saved ? 'Replace saved key…' : 'Paste API key…'}" autocomplete="off" />
+        <button class="btn small" type="button" data-ssave="${k}">Save</button>
+      </div>
+      ${saved ? `<button class="btn ghost small" type="button" data-sdel="${k}" style="justify-self:start">Remove saved key</button>` : ''}
+    </div>`;
+  }).join('');
+}
+$('#setApiSave').addEventListener('click', () => {
+  const u = $('#setApiUrl').value.trim().replace(/\/$/, '');
+  if (!u) return toast('Enter a valid API URL');
+  API.base = u;
+  store.set('openeval.api', API.base);
+  init();
+  toast('Backend address updated');
+});
+$('#providerSettingsGrid').addEventListener('click', async e => {
+  const sv = e.target.closest('[data-ssave]');
+  if (sv) {
+    const prov = sv.dataset.ssave;
+    const inp = $(`[data-skey="${prov}"]`);
+    const key = inp ? inp.value.trim() : '';
+    if (!key) return toast('Paste an API key first');
+    try {
+      await api('/api/v1/settings/api-keys', { method: 'POST', json: { provider: prov, api_key: key } });
+      L.saved[prov] = true;
+      renderModels();
+      [...L.models, L.judge].forEach(m => { if (m.provider === prov) loadModels(m, true); });
+      renderSettingsView();
+      toast('Key saved, encrypted on the server');
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  const dl = e.target.closest('[data-sdel]');
+  if (dl) {
+    const prov = dl.dataset.sdel;
+    const res = await BackendHooks.deleteApiKey(prov);
+    if (res && res.stub) return toast('Connect BackendHooks.deleteApiKey (' + res.endpoint + ') to remove');
+    L.saved[prov] = false;
+    renderModels();
+    renderSettingsView();
+    toast('Saved key removed');
+  }
+});
+$('#setPrefsSave').addEventListener('click', async () => {
+  const prefs = {
+    max_tokens: +$('#setMaxTok').value || 512,
+    concurrency: +$('#setConc').value || 4,
+    system_prompt: $('#setSysPrompt').value
+  };
+  $('#maxTokens').value = prefs.max_tokens;
+  $('#concurrency').value = prefs.concurrency;
+  $('#sysPrompt').value = prefs.system_prompt;
+  const res = await BackendHooks.saveWorkspaceSettings(prefs);
+  toast(res && res.stub ? 'Preferences applied locally (connect BackendHooks.saveWorkspaceSettings to persist)' : 'Preferences saved');
+});
+
+initArenaSelects(); renderPromptLibrary(); renderRecentSidebar();
+fillTasks(); renderModels(); renderTests(); setMode(location.hash.replace('#', '') || 'traditional'); init();
 </script>
 </body>
 </html>

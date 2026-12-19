@@ -1,0 +1,88 @@
+diff --git a/frontend/index.html b/frontend/index.html
+index fc4a946..3e1d417 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -621,6 +621,31 @@ let uid = 0;
+ const newModel = (provider = 'openai') => ({ uid: ++uid, provider, model: '', api_key: '', base_url: '', price_in: '', price_out: '', list: [], loading: false });
+ const L = { models: [newModel()], judge: newModel(), modules: { quality: true, performance: true }, samples: null, fileItems: [], saved: {}, result: null };
+ 
++const dlOptions = m => (m.list.length ? m.list.map(x => x.id) : PROVIDERS[m.provider].hint).map(x => `<option value="${esc(x)}">`).join('');
++const modelMsg = m => esc(m.msg || (m.list.length ? m.list.length + ' models available. Pick one or type a name.' : ''));
++/* update one card in place (a full re-render would steal focus while the key is being typed) */
++function updateModelUI(m) {
++  const el = document.querySelector(`.model[data-uid="${m.uid}"]`); if (!el) return;
++  el.querySelector('[data-act="load"]').innerHTML = m.loading ? '<span class="spin"></span>' : 'Load models';
++  el.querySelector('datalist').innerHTML = dlOptions(m);
++  el.querySelector('.mcount').innerHTML = modelMsg(m);
++}
++let loadSeq = 0;
++async function loadModels(m, auto = false) {
++  const hasKey = m.api_key.trim() || L.saved[m.provider];
++  if (auto && m.provider !== 'custom' && !hasKey) return;
++  if (auto && m.provider === 'custom' && !m.base_url.trim()) return;
++  const seq = m.seq = ++loadSeq; m.loading = true; m.msg = ''; updateModelUI(m);
++  if (!auto) showError('#lError', '');
++  try {
++    const r = await api('/api/v1/llm/models', { method: 'POST', json: { provider: m.provider, api_key: m.api_key, base_url: m.base_url } });
++    if (m.seq !== seq) return;
++    m.list = r.models; if (!auto) toast(r.models.length + ' models loaded');
++  } catch (err) {
++    if (m.seq !== seq) return;
++    m.list = []; if (auto) m.msg = 'Could not load models: ' + err.message; else showError('#lError', err.message);
++  } finally { if (m.seq === seq) { m.loading = false; updateModelUI(m); } }
++}
+ function modelCard(m, idx, isJudge) {
+   const P = PROVIDERS[m.provider], saved = L.saved[m.provider];
+   return `<div class="model" data-uid="${m.uid}">
+@@ -634,8 +659,8 @@ function modelCard(m, idx, isJudge) {
+     ${m.provider === 'custom' ? `<label class="f">Base URL <span class="muted small">(OpenAI-compatible, e.g. http://localhost:11434/v1)</span><input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="https://your-endpoint/v1" /></label>` : ''}
+     <label class="f">Model<span class="input-btn"><input type="text" data-f="model" list="dl-${m.uid}" value="${esc(m.model)}" placeholder="${P.hint[0] ? 'e.g. ' + P.hint[0] : 'Model name'}" autocomplete="off" />
+       <button class="btn small" type="button" data-act="load">${m.loading ? '<span class="spin"></span>' : 'Load models'}</button></span>
+-      <datalist id="dl-${m.uid}">${(m.list.length ? m.list.map(x => x.id) : P.hint).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+-    ${m.list.length ? `<span class="muted small">${m.list.length} models available. Pick one or type a name.</span>` : ''}
++      <datalist id="dl-${m.uid}">${dlOptions(m)}</datalist></label>
++    <span class="muted small mcount">${modelMsg(m)}</span>
+     <details><summary>Cost per 1M tokens</summary><div class="grid2">
+       <label class="f">Input (USD)<input type="number" step="0.01" min="0" data-f="price_in" value="${esc(m.price_in)}" placeholder="auto" /></label>
+       <label class="f">Output (USD)<input type="number" step="0.01" min="0" data-f="price_out" value="${esc(m.price_out)}" placeholder="auto" /></label></div>
+@@ -651,11 +676,12 @@ function renderModels() {
+ function findModel(el) { const u = +el.closest('.model').dataset.uid; return [...L.models, L.judge].find(x => x.uid === u); }
+ document.addEventListener('input', e => {
+   const f = e.target.dataset && e.target.dataset.f; if (!f || !e.target.closest('.model')) return;
+-  findModel(e.target)[f] = e.target.value; if (f === 'model') updateSummary();
++  const m = findModel(e.target); m[f] = e.target.value; if (f === 'model') updateSummary();
++  if (f === 'api_key' || f === 'base_url') { clearTimeout(m.timer); m.timer = setTimeout(() => loadModels(m, true), 800); }
+ });
+ document.addEventListener('change', e => {
+   if (e.target.dataset && e.target.dataset.f === 'provider' && e.target.closest('.model')) {
+-    const m = findModel(e.target); m.provider = e.target.value; m.list = []; m.model = ''; m.base_url = ''; renderModels();
++    const m = findModel(e.target); m.provider = e.target.value; m.list = []; m.msg = ''; m.model = ''; m.base_url = ''; renderModels(); loadModels(m, true);
+   }
+ });
+ document.addEventListener('click', async e => {
+@@ -663,14 +689,11 @@ document.addEventListener('click', async e => {
+   const m = findModel(b), act = b.dataset.act;
+   if (act === 'remove') { L.models = L.models.filter(x => x !== m); renderModels(); }
+   if (act === 'load') {
+-    m.loading = true; renderModels(); showError('#lError', '');
+-    try { const r = await api('/api/v1/llm/models', { method: 'POST', json: { provider: m.provider, api_key: m.api_key, base_url: m.base_url } }); m.list = r.models; toast(r.models.length + ' models loaded'); }
+-    catch (err) { showError('#lError', err.message); }
+-    m.loading = false; renderModels();
++    await loadModels(m);
+   }
+   if (act === 'save') {
+     if (!m.api_key.trim()) return toast('Paste a key first');
+-    try { await api('/api/v1/settings/api-keys', { method: 'POST', json: { provider: m.provider, api_key: m.api_key } }); L.saved[m.provider] = true; m.api_key = ''; renderModels(); toast('Key saved, encrypted on the server'); }
++    try { await api('/api/v1/settings/api-keys', { method: 'POST', json: { provider: m.provider, api_key: m.api_key } }); L.saved[m.provider] = true; m.api_key = ''; clearTimeout(m.timer); renderModels(); toast('Key saved, encrypted on the server'); loadModels(m, true); }
+     catch (err) { showError('#lError', err.message); }
+   }
+ });
+@@ -827,7 +850,7 @@ $('#apiDlg').addEventListener('close', () => {
+ });
+ async function init() {
+   await ping();
+-  try { L.samples = await api('/api/v1/llm/samples'); const ps = await api('/api/v1/llm/providers'); ps.forEach(p => L.saved[p.id] = p.has_saved_key); renderModels(); } catch { }
++  try { L.samples = await api('/api/v1/llm/samples'); const ps = await api('/api/v1/llm/providers'); ps.forEach(p => L.saved[p.id] = p.has_saved_key); renderModels(); [...L.models, L.judge].forEach(m => loadModels(m, true)); } catch { }
+   updateSummary();
+ }
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (T.result && !$('#tResults').hidden) renderTraditional(T.result); if (L.result) renderLLM(L.result); });

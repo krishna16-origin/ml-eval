@@ -1692,7 +1692,7 @@ index 1205db1..a0090e8 100644
  
      Base.metadata.create_all(bind=engine)
 diff --git a/app/main.py b/app/main.py
-index 957c62c..903da4b 100644
+index 957c62c..6c7b1a9 100644
 --- a/app/main.py
 +++ b/app/main.py
 @@ -1,12 +1,11 @@
@@ -1796,7 +1796,7 @@ index 957c62c..903da4b 100644
 -    if FRONTEND_INDEX.is_file():
 -        return FileResponse(FRONTEND_INDEX)
 -    return api_info()
-+    return FileResponse(FRONTEND_INDEX) if FRONTEND_INDEX.is_file() else api_info()
++    return (FileResponse(FRONTEND_INDEX, headers={"Cache-Control": "no-store"}) if FRONTEND_INDEX.is_file() else api_info())
 diff --git a/app/models/benchmark_run.py b/app/models/benchmark_run.py
 new file mode 100644
 index 0000000..1b9cd20
@@ -4897,10 +4897,10 @@ index 1ba4209..0000000
 - # --- Added in later phases (not required yet, listed for the roadmap) ---
 - # torch                     # LLM evaluation / benchmarking
 diff --git a/frontend/index.html b/frontend/index.html
-index 2df3365..d6c8662 100644
+index 2df3365..911f1a5 100644
 --- a/frontend/index.html
 +++ b/frontend/index.html
-@@ -1,2313 +1,473 @@
+@@ -1,2313 +1,482 @@
  <!DOCTYPE html>
  <html lang="en" class="dark">
  <head>
@@ -5731,7 +5731,7 @@ index 2df3365..d6c8662 100644
 +<body class="font-sans text-sm">
 +<div class="flex min-h-screen">
 +  <aside class="w-56 shrink-0 bg-surface-rail border-r border-zinc-800 p-4 space-y-1 sticky top-0 h-screen">
-+    <div class="text-lg font-semibold mb-5 px-2">OpenEval</div>
++    <div class="text-lg font-semibold px-2">OpenEval</div><div class="px-2 mb-5 text-xs text-sky-400">v0.2 · real evaluation</div>
 +    <button data-nav="home" class="nav w-full text-left px-3 py-2 rounded-lg hover:bg-surface-hover">Home</button>
 +    <button data-nav="ml" class="nav w-full text-left px-3 py-2 rounded-lg hover:bg-surface-hover">ML Evaluation</button>
 +    <button data-nav="llm" class="nav w-full text-left px-3 py-2 rounded-lg hover:bg-surface-hover">LLM Benchmarks</button>
@@ -5739,6 +5739,7 @@ index 2df3365..d6c8662 100644
 +    <button data-nav="settings" class="nav w-full text-left px-3 py-2 rounded-lg hover:bg-surface-hover">Settings &amp; Keys</button>
 +  </aside>
 +  <main class="flex-1 p-8 max-w-6xl">
++  <div id="conn-banner" class="hidden card p-4 mb-6 border-red-500/50 text-red-300"></div>
 +
 +  <!-- HOME -->
 +  <section id="view-home" class="view space-y-6">
@@ -7350,13 +7351,18 @@ index 2df3365..d6c8662 100644
 +const pct = (x, d=1) => x == null ? '–' : (x*100).toFixed(d) + '%';
 +const num = (x, d=3) => x == null ? '–' : Number(x).toFixed(d);
 +const clientId = (() => { let id = localStorage.getItem('openeval_client'); if (!id) { id = crypto.randomUUID(); localStorage.setItem('openeval_client', id); } return id; })();
++const API_BASE = (() => {
++  const q = new URLSearchParams(location.search).get('api'); if (q) localStorage.setItem('openeval_api', q);
++  const saved = localStorage.getItem('openeval_api'); if (saved) return saved.replace(/\/$/, '');
++  return location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
++})();
 +let MODE = { public_mode: false, max_samples: 500, max_concurrency: 8 };
 +let PROVIDERS = [], BENCHES = [], DATASETS = [], pollTimer = null, currentRun = null;
 +
 +async function api(path, opts = {}) {
 +  const headers = Object.assign({ 'X-Client-Id': clientId }, opts.headers || {});
 +  if (opts.json) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.json); }
-+  const res = await fetch(path, Object.assign({}, opts, { headers }));
++  const res = await fetch(API_BASE + path, Object.assign({}, opts, { headers }));
 +  let data = null; try { data = await res.json(); } catch (_) {}
 +  if (!res.ok) throw new Error((data && data.detail && (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail))) || `HTTP ${res.status}`);
 +  return data;
@@ -7664,7 +7670,10 @@ index 2df3365..d6c8662 100644
 +
 +/* ---------- boot ---------- */
 +(async function () {
-+  try { MODE = await api('/api/v1/settings/mode'); } catch (_) {}
++  try { MODE = await api('/api/v1/settings/mode'); }
++  catch (_) { const b = $('conn-banner'); b.classList.remove('hidden');
++    b.innerHTML = `Cannot reach the OpenEval backend at <b>${esc(API_BASE || location.origin)}</b>. Start it with <code class="font-mono">python run.py</code> and open <b>http://127.0.0.1:8000</b>. ` +
++      `If the backend runs elsewhere, open this page with <code class="font-mono">?api=http://HOST:PORT</code> once.`; }
 +  $('home-key-note').textContent = MODE.public_mode
 +    ? 'Your key is sent with each benchmark request, used from server memory for that run only, and never written to disk or logs.'
 +    : 'Your key is sent with each benchmark request and used from memory. In local mode you may also save it (encrypted) in Settings. Keys are never written to logs or shown back to you.';

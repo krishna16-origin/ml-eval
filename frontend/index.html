@@ -2005,12 +2005,12 @@ function makeRunProgress(hostSel, firstLine) {
     <div class="runbar-track"><div class="runbar-fill"></div></div>
     <details class="runbar-log"><summary>Show details</summary><div class="lines"></div></details></div>`;
   const el = host.firstElementChild, txt = $('.runbar-text', el), meta = $('.runbar-meta', el), fill = $('.runbar-fill', el), lines = $('.lines', el);
-  let pct = 0;
+  let pct = 0, lastAt = Date.now(), base = firstLine;
   const clock = () => { const s = Math.floor((Date.now() - t0) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const paint = () => { meta.textContent = (pct ? Math.round(pct) + '% · ' : '') + clock(); };
   const timer = setInterval(paint, 500);
   const shortName = s => String(s || '').length > 36 ? String(s).slice(0, 35) + '…' : String(s || '');
-  const setText = s => { txt.textContent = s; };
+  const setText = s => { txt.textContent = s; base = s; lastAt = Date.now(); };
   const add = (text, cls = '') => {
     const d = document.createElement('div'); d.className = 'ln ' + cls; d.textContent = text; lines.append(d);
     while (lines.children.length > 300) lines.firstChild.remove();
@@ -2023,6 +2023,9 @@ function makeRunProgress(hostSel, firstLine) {
     handle(ev) {
       if (ev.type === 'start') {
         setText(`Starting · ${ev.items} ${ev.kind === 'benchmark' ? 'questions' : 'prompts'} × ${ev.models.length} model${ev.models.length > 1 ? 's' : ''}${ev.judge ? ' · judge ' + shortName(ev.judge) : ''}`);
+      } else if (ev.type === 'heartbeat') {
+        const w = Math.round((Date.now() - lastAt) / 1000);
+        if (w >= 8) txt.textContent = `${base} · still waiting on the provider (${w}s)${w >= 60 ? ', this model is slow' : ''}`;
       } else if (ev.type === 'status') {
         setText(ev.message); add(ev.message, 'st');
         if (ev.phase === 'loading' && ev.total) { pct = 100 * ev.done / ev.total * 0.1; fill.style.width = pct + '%'; }
@@ -2033,7 +2036,7 @@ function makeRunProgress(hostSel, firstLine) {
         else setText(`${ev.phase === 'judging' ? 'Judging responses' : 'Generating responses'} · ${where}`);
         if (!ev.ok) add(`✗ #${q(ev)} ${ev.skipped ? 'skipped (no response to judge)' : ev.error || 'failed'}`, 'err');
         else if (ev.phase === 'judging') add(`✓ scored #${q(ev)}`);
-        else add(`${ev.correct == null ? '✓' : ev.correct ? '✓ correct' : '✗ wrong'} #${q(ev)} · ${ev.latency_s}s${ev.out_tokens != null ? ' · ' + ev.out_tokens + ' tokens' : ''}`);
+        else add(`${ev.correct == null ? '✓' : ev.correct ? '✓ correct' : '✗ wrong'} #${q(ev)} · ${ev.latency_s}s${ev.out_tokens != null ? ' · ' + ev.out_tokens + ' tokens' : ''}${ev.preview ? ' · "' + ev.preview.replace(/\s+/g, ' ') + '"' : ''}`);
         paint();
       }
     },

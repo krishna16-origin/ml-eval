@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import List, Dict, Any
 
 import httpx
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import encrypt_value, decrypt_value, mask_secret
@@ -159,7 +160,18 @@ def save_api_key(db: Session, provider: str, api_key: str) -> ApiCredential:
         row.masked_key = masked
         row.updated_at = datetime.datetime.utcnow()
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two saves for the same provider raced (double click / double submit): update the winner's row.
+        db.rollback()
+        row = db.query(ApiCredential).filter(ApiCredential.provider == provider).first()
+        if row is None:
+            raise
+        row.encrypted_key = encrypted
+        row.masked_key = masked
+        row.updated_at = datetime.datetime.utcnow()
+        db.commit()
     db.refresh(row)
     return row
 

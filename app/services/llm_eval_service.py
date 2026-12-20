@@ -241,8 +241,13 @@ def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str,
     payload, retries = dict(body), 0
     while True:
         try:
-            with httpx.Client(timeout=120.0, follow_redirects=False) as client:
+            with httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0), follow_redirects=False) as client:
                 response = client.post(url, headers=headers, json=payload)
+        except httpx.ReadTimeout as exc:
+            raise ConnectionError(
+                f"{provider} did not answer within 120 s. The model may be overloaded or too slow for this prompt; "
+                "try a smaller or faster model."
+            ) from exc
         except httpx.RequestError as exc:
             retries += 1
             if retries < MAX_RETRIES:
@@ -497,7 +502,8 @@ def _evaluate_model(
                 "pii_found": _pii_kinds(result["text"]),
             })
             progress.tick("inference", model_label, n, index=index, ok=True,
-                          latency_s=round(latency, 3), out_tokens=result["output_tokens"])
+                          latency_s=round(latency, 3), out_tokens=result["output_tokens"],
+                          preview=result["text"][:110])
         except ConnectionError as exc:
             row.update({"error": str(exc), "latency_s": time.perf_counter() - started})
             progress.tick("inference", model_label, n, index=index, ok=False, error=str(exc)[:300])

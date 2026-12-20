@@ -162,3 +162,25 @@ def test_custom_parser_ignores_malformed_entries(monkeypatch):
     assert result["models"] == [
         {"id": "local-model", "label": "local-model", "owned_by": None}
     ]
+
+
+def test_save_api_key_survives_duplicate_submit(monkeypatch):
+    """A double submit used to 500 with UNIQUE constraint failed: api_credentials.provider."""
+    from sqlalchemy.exc import IntegrityError
+    from app.services import settings_service as ss
+    db = make_db() if "make_db" in globals() else None
+    if db is None:
+        import pytest; pytest.skip("no db helper")
+    ss.save_api_key(db, "nvidia", "nvapi-first")
+    real_first = db.query(ss.ApiCredential).filter_by(provider="nvidia").first
+    state = {"n": 0}
+    orig_commit = db.commit
+    def flaky_commit():
+        state["n"] += 1
+        if state["n"] == 1:
+            raise IntegrityError("x", {}, Exception("UNIQUE constraint failed"))
+        return orig_commit()
+    # simulate: the row did not exist at query time, then another request inserted it first
+    monkeypatch.setattr(db, "commit", flaky_commit)
+    row = ss.save_api_key(db, "nvidia", "nvapi-second")
+    assert row.provider == "nvidia"

@@ -194,6 +194,12 @@ Put `uvicorn` behind Nginx/Caddy for TLS, or use a platform that terminates
 TLS for you. Switching `DATABASE_URL` to Postgres is the only change needed
 to move off SQLite — no application code changes.
 
+## Live progress and real benchmarks
+
+- `POST /api/v1/llm/evaluate/stream` runs the same evaluation as `/evaluate` but streams NDJSON events (`start`, `status`, `progress`, `heartbeat`, `result`, `error`). The dashboard shows them as a one-line status with a progress bar; "Show details" lists every call. Heartbeats keep Render/Vercel/Cloudflare from cutting long runs.
+- Provider calls retry on 429/5xx and automatically adapt to newer models (`max_completion_tokens`, no custom `temperature`, Gemini thinking budget). Reasoning models that spend the whole token budget thinking now report a clear error instead of an empty response.
+- `GET /api/v1/benchmarks` and `POST /api/v1/benchmarks/run/stream` run MMLU, ARC-Challenge, HellaSwag, TruthfulQA (MC1), GSM8K and BoolQ. Questions are fetched live from the Hugging Face datasets-server (optional `HF_TOKEN` for higher rate limits), answers come from real provider calls, scoring is deterministic, and the 95% Wilson interval is reported.
+
 ## Next phases (not built yet)
 
 In roadmap order: expanded LLM metrics (perplexity, BLEU, ROUGE, BERTScore),

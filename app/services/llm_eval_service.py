@@ -6,9 +6,10 @@ import json
 import math
 import re
 import statistics
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -19,6 +20,7 @@ from app.models.experiment import Experiment
 from app.models.secret import ApiCredential
 from app.schemas.llm import LLMEvaluationItem, LLMEvaluationRequest, LLMModelSpec
 from app.services.settings_service import PROVIDERS
+from app.services.streaming import Progress
 
 
 SAMPLES: dict[str, list[dict[str, str]]] = {
@@ -150,9 +152,10 @@ def _chat_request(
             "model": spec.model,
             "max_tokens": max_tokens,
             "temperature": 0,
-            "system": system_prompt,
             "messages": [{"role": "user", "content": prompt}],
         }
+        if system_prompt:
+            body["system"] = system_prompt
         return url, headers, body, provider
 
     if provider == "gemini":
@@ -162,6 +165,8 @@ def _chat_request(
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens},
         }
+        if "2.5-flash" in spec.model:
+            body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
         return url, headers, body, provider
@@ -183,7 +188,93 @@ def _chat_request(
         "messages": ([{"role": "system", "content": system_prompt}] if system_prompt else [])
         + [{"role": "user", "content": prompt}],
     }
+    if provider == "openai" and _is_openai_reasoning_model(spec.model):
+        body.pop("temperature", None)
+        body["max_completion_tokens"] = body.pop("max_tokens")
     return url, headers, body, provider
+
+
+def _is_openai_reasoning_model(model: str) -> bool:
+    name = model.lower().split("/")[-1]
+    return name.startswith(("o1", "o3", "o4", "gpt-5"))
+
+
+RETRY_STATUSES = {408, 409, 425, 429, 500, 502, 503, 504, 529}
+MAX_RETRIES = 3
+
+
+def _adapt_body(body: dict[str, Any], error_text: str) -> dict[str, Any] | None:
+    """Fix a request a provider rejected with HTTP 400, or return None.
+
+    Newer models renamed or dropped parameters (``max_tokens`` ->
+    ``max_completion_tokens``, no custom ``temperature``, no thinking switch).
+    Each fix removes or renames a key, so this can never loop forever.
+    """
+    text = error_text.lower()
+    new = dict(body)
+    changed = False
+    if "max_completion_tokens" in text and "max_tokens" in new:
+        new["max_completion_tokens"] = new.pop("max_tokens")
+        changed = True
+    if "temperature" in new and "temperature" in text and any(
+        word in text for word in ("unsupported", "not supported", "deprecated", "does not support", "only the default", "invalid")
+    ):
+        new.pop("temperature")
+        changed = True
+    generation = new.get("generationConfig")
+    if isinstance(generation, dict) and "thinkingConfig" in generation and "thinking" in text:
+        new["generationConfig"] = {k: v for k, v in generation.items() if k != "thinkingConfig"}
+        changed = True
+    return new if changed else None
+
+
+def _retry_delay(response: Any, attempt: int) -> float:
+    headers = getattr(response, "headers", None) or {}
+    try:
+        return min(float(headers.get("retry-after", "")), 20.0)
+    except (TypeError, ValueError):
+        return min(2.0 ** attempt, 8.0)
+
+
+def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str, Any], api_key: str) -> Any:
+    """POST with retries on rate limits / 5xx and automatic parameter fixes."""
+    payload, retries = dict(body), 0
+    while True:
+        try:
+            with httpx.Client(timeout=120.0, follow_redirects=False) as client:
+                response = client.post(url, headers=headers, json=payload)
+        except httpx.RequestError as exc:
+            retries += 1
+            if retries < MAX_RETRIES:
+                time.sleep(min(2.0 ** retries, 6.0))
+                continue
+            raise ConnectionError(f"Could not reach {provider}: {exc}") from exc
+        if response.status_code < 400:
+            return response
+        detail_full = response.text or ""
+        if response.status_code in (400, 422):
+            fixed = _adapt_body(payload, detail_full)
+            if fixed is not None:
+                payload = fixed
+                continue
+        if response.status_code in RETRY_STATUSES:
+            retries += 1
+            if retries < MAX_RETRIES:
+                time.sleep(_retry_delay(response, retries))
+                continue
+        detail = detail_full[:400].replace("\n", " ")
+        if api_key:
+            detail = detail.replace(api_key, "[redacted]")
+        raise ConnectionError(f"{provider} returned HTTP {response.status_code}: {detail}")
+
+
+def _empty_reason(provider: str, finish: Any) -> str:
+    if str(finish).lower() in ("length", "max_tokens"):
+        return (
+            f"{provider} used the whole token budget before writing an answer (reasoning models think "
+            "first). Raise 'Max tokens' under Advanced and run again."
+        )
+    return f"{provider} returned no text content" + (f" (finish reason: {finish})." if finish else ".")
 
 
 def _call_model(
@@ -194,16 +285,7 @@ def _call_model(
     api_key: str,
 ) -> dict[str, Any]:
     url, headers, body, provider = _chat_request(spec, prompt, system_prompt, max_tokens, api_key)
-    try:
-        with httpx.Client(timeout=90.0, follow_redirects=False) as client:
-            response = client.post(url, headers=headers, json=body)
-    except httpx.RequestError as exc:
-        raise ConnectionError(f"Could not reach {provider}: {exc}") from exc
-    if response.status_code >= 400:
-        detail = response.text[:400].replace("\n", " ")
-        if api_key:
-            detail = detail.replace(api_key, "[redacted]")
-        raise ConnectionError(f"{provider} returned HTTP {response.status_code}: {detail}")
+    response = _post_json(provider, url, headers, body, api_key)
     try:
         payload = response.json()
     except ValueError as exc:
@@ -211,6 +293,7 @@ def _call_model(
     if not isinstance(payload, dict):
         raise ConnectionError(f"{provider} returned an invalid response structure.")
 
+    finish: Any = None
     if provider == "anthropic":
         content = payload.get("content", [])
         if not isinstance(content, list):
@@ -220,6 +303,7 @@ def _call_model(
             for part in content
             if isinstance(part, dict) and part.get("type") == "text"
         ).strip()
+        finish = payload.get("stop_reason")
         usage = payload.get("usage", {})
         if not isinstance(usage, dict):
             usage = {}
@@ -233,12 +317,18 @@ def _call_model(
         parts = content.get("parts", []) if isinstance(content, dict) else []
         if not isinstance(parts, list):
             raise ConnectionError(f"{provider} returned an invalid response structure.")
-        text = " ".join(part.get("text", "") for part in parts if isinstance(part, dict)).strip()
+        text = " ".join(
+            part.get("text", "") for part in parts if isinstance(part, dict) and not part.get("thought")
+        ).strip()
+        finish = first_candidate.get("finishReason") if isinstance(first_candidate, dict) else None
+        feedback = payload.get("promptFeedback", {})
+        if not text and isinstance(feedback, dict) and feedback.get("blockReason"):
+            raise ConnectionError(f"gemini blocked the prompt ({feedback['blockReason']}).")
         usage = payload.get("usageMetadata", {})
         if not isinstance(usage, dict):
             usage = {}
         input_tokens = usage.get("promptTokenCount", 0)
-        output_tokens = usage.get("candidatesTokenCount", 0)
+        output_tokens = (usage.get("candidatesTokenCount", 0) or 0) + (usage.get("thoughtsTokenCount", 0) or 0)
     else:
         choices = payload.get("choices", [])
         if not isinstance(choices, list):
@@ -254,12 +344,15 @@ def _call_model(
             ).strip()
         else:
             text = str(content or "").strip()
+        finish = first_choice.get("finish_reason") if isinstance(first_choice, dict) else None
+        if not text and message.get("refusal"):
+            raise ConnectionError(f"{provider} refused: {str(message['refusal'])[:200]}")
         usage = payload.get("usage", {})
         if not isinstance(usage, dict):
             usage = {}
         input_tokens, output_tokens = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
     if not text:
-        raise ConnectionError(f"{provider} returned no text content.")
+        raise ConnectionError(_empty_reason(provider, finish))
     try:
         input_tokens = int(input_tokens or 0)
         output_tokens = int(output_tokens or 0)
@@ -352,60 +445,67 @@ def _safe_mean(values: list[float]) -> float | None:
     return statistics.fmean(values) if values else None
 
 
+def _empty_row(index: int, item: LLMEvaluationItem) -> dict[str, Any]:
+    return {
+        "id": item.id or str(index + 1),
+        "prompt": item.prompt,
+        "category": item.category,
+        "reference": item.reference,
+        "response": "",
+        "error": None,
+        "latency_s": None,
+        "ttft_s": None,
+        "in_tokens": 0,
+        "out_tokens": 0,
+        "tokens_per_s": None,
+        "cost_usd": None,
+        "scores": {},
+        "item_score": None,
+        "judge_notes": None,
+        "judge_error": None,
+        "pii_found": [],
+    }
+
+
 def _evaluate_model(
     db: Session,
     spec: LLMModelSpec,
     judge_spec: LLMModelSpec | None,
     request: LLMEvaluationRequest,
+    progress: Progress | None = None,
 ) -> dict[str, Any]:
+    progress = progress or Progress(total=len(request.items))
     api_key = _resolve_key(db, spec)
     items = request.items
+    n = len(items)
+    model_label = f"{spec.provider}/{spec.model}"
 
     def infer(index: int, item: LLMEvaluationItem) -> tuple[int, dict[str, Any]]:
+        row = _empty_row(index, item)
+        progress.check()
         started = time.perf_counter()
         try:
             result = _call_model(spec, _sample_prompt(item), request.system_prompt, request.max_tokens, api_key)
             latency = time.perf_counter() - started
-            return index, {
-                "id": item.id or str(index + 1),
-                "prompt": item.prompt,
-                "category": item.category,
-                "reference": item.reference,
+            row.update({
                 "response": result["text"],
-                "error": None,
                 "latency_s": latency,
-                "ttft_s": None,
                 "in_tokens": result["input_tokens"],
                 "out_tokens": result["output_tokens"],
                 "tokens_per_s": result["output_tokens"] / latency if latency > 0 and result["output_tokens"] else None,
                 "cost_usd": _item_cost(spec, result["input_tokens"], result["output_tokens"]),
-                "scores": {},
-                "judge_notes": None,
-                "judge_error": None,
                 "pii_found": _pii_kinds(result["text"]),
-            }
+            })
+            progress.tick("inference", model_label, n, index=index, ok=True,
+                          latency_s=round(latency, 3), out_tokens=result["output_tokens"])
         except ConnectionError as exc:
-            return index, {
-                "id": item.id or str(index + 1),
-                "prompt": item.prompt,
-                "category": item.category,
-                "reference": item.reference,
-                "response": "",
-                "error": str(exc),
-                "latency_s": time.perf_counter() - started,
-                "ttft_s": None,
-                "in_tokens": 0,
-                "out_tokens": 0,
-                "tokens_per_s": None,
-                "cost_usd": None,
-                "scores": {},
-                "judge_notes": None,
-                "judge_error": None,
-                "pii_found": [],
-            }
+            row.update({"error": str(exc), "latency_s": time.perf_counter() - started})
+            progress.tick("inference", model_label, n, index=index, ok=False, error=str(exc)[:300])
+        return index, row
 
-    rows: list[dict[str, Any] | None] = [None] * len(items)
-    with ThreadPoolExecutor(max_workers=min(request.concurrency, len(items))) as pool:
+    progress.status("inference", f"Generating responses with {model_label}", model=model_label)
+    rows: list[dict[str, Any] | None] = [None] * n
+    with ThreadPoolExecutor(max_workers=min(request.concurrency, n)) as pool:
         futures = [pool.submit(infer, index, item) for index, item in enumerate(items)]
         for future in as_completed(futures):
             index, result = future.result()
@@ -415,11 +515,12 @@ def _evaluate_model(
     scored_modules = [module for module in request.modules if module != "performance"]
     if scored_modules:
         effective_judge = judge_spec or spec
+        judge_label = f"{effective_judge.provider}/{effective_judge.model}"
         judge_key = _resolve_key(db, effective_judge)
+        progress.status("judging", f"Scoring responses with judge {judge_label}", model=model_label)
 
         def judge(index: int, item: LLMEvaluationItem, result: dict[str, Any]):
-            if result["error"]:
-                return index, None
+            progress.check()
             try:
                 answer = _call_model(
                     effective_judge,
@@ -428,16 +529,21 @@ def _evaluate_model(
                     700,
                     judge_key,
                 )
-                return index, _parse_judgement(answer["text"], scored_modules)
+                judgement = _parse_judgement(answer["text"], scored_modules)
+                progress.tick("judging", model_label, n, index=index, ok=True)
+                return index, judgement
             except ConnectionError as exc:
+                progress.tick("judging", model_label, n, index=index, ok=False, error=str(exc)[:300])
                 return index, exc
 
-        with ThreadPoolExecutor(max_workers=min(request.concurrency, len(items))) as pool:
-            futures = [
-                pool.submit(judge, index, item, results[index])
-                for index, item in enumerate(items)
-                if not results[index]["error"]
-            ]
+        todo = []
+        for index, item in enumerate(items):
+            if results[index]["error"]:
+                progress.tick("judging", model_label, n, index=index, ok=False, skipped=True)
+            else:
+                todo.append((index, item))
+        with ThreadPoolExecutor(max_workers=min(request.concurrency, max(len(todo), 1))) as pool:
+            futures = [pool.submit(judge, index, item, results[index]) for index, item in todo]
             for future in as_completed(futures):
                 index, judgement = future.result()
                 if isinstance(judgement, ConnectionError):
@@ -445,7 +551,9 @@ def _evaluate_model(
                 elif judgement:
                     results[index]["scores"] = judgement["scores"]
                     results[index]["judge_notes"] = judgement["notes"]
+                    results[index]["item_score"] = round(statistics.fmean(judgement["scores"].values()), 4)
 
+    progress.status("aggregating", f"Computing scores for {model_label}", model=model_label)
     metrics: dict[str, float | None] = {}
     module_scores: dict[str, float | None] = {}
     for module in scored_modules:
@@ -458,31 +566,43 @@ def _evaluate_model(
     all_scores = [value for row in results for value in row["scores"].values()]
     overall = round(_safe_mean(all_scores), 4) if all_scores else None
 
+    item_scores = [row["item_score"] for row in results if row["item_score"] is not None]
+    stats: dict[str, Any] = {"n_scored": len(item_scores), "overall_std": None, "overall_ci95": None}
+    if len(item_scores) > 1:
+        mean, std = statistics.fmean(item_scores), statistics.stdev(item_scores)
+        half = 1.96 * std / math.sqrt(len(item_scores))
+        stats.update({"overall_std": round(std, 4), "overall_ci95": [round(max(0.0, mean - half), 4), round(min(1.0, mean + half), 4)]})
+    by_category: dict[str, list[float]] = {}
+    for row in results:
+        if row["category"] and row["item_score"] is not None:
+            by_category.setdefault(row["category"], []).append(row["item_score"])
+    categories = {name: {"mean": round(statistics.fmean(vals), 4), "n": len(vals)} for name, vals in by_category.items()}
+
     successful = [row for row in results if not row["error"]]
-    latencies = [row["latency_s"] for row in results]
+    latencies = [row["latency_s"] for row in results if row["latency_s"] is not None]
     token_rates = [row["tokens_per_s"] for row in successful if row["tokens_per_s"] is not None]
     input_tokens = sum(row["in_tokens"] for row in results)
     output_tokens = sum(row["out_tokens"] for row in results)
     cost_values = [row["cost_usd"] for row in results if row["cost_usd"] is not None]
     total_cost = round(sum(cost_values), 8) if cost_values else None
     performance = {
-        "requests": len(items),
+        "requests": n,
         "errors": sum(bool(row["error"]) for row in results),
-        "error_rate": (len(items) - len(successful)) / len(items),
+        "error_rate": (n - len(successful)) / n,
         "ttft_s_mean": None,
         "ttft_s_p95": None,
         "latency_s_mean": _safe_mean(latencies),
+        "latency_s_p50": _percentile(latencies, 0.5),
         "latency_s_p95": _percentile(latencies, 0.95),
         "tokens_per_s_mean": _safe_mean(token_rates),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "cost_usd": total_cost,
-        "cost_per_1k_requests_usd": round(total_cost * 1000 / len(items), 8) if total_cost is not None else None,
+        "cost_per_1k_requests_usd": round(total_cost * 1000 / n, 8) if total_cost is not None else None,
     }
     if "performance" in request.modules:
         metrics.update({key: value for key, value in performance.items() if isinstance(value, (int, float)) or value is None})
 
-    model_label = f"{spec.provider}/{spec.model}"
     return {
         "model": model_label,
         "provider": spec.provider,
@@ -491,6 +611,8 @@ def _evaluate_model(
         "module_scores": module_scores,
         "metrics": metrics,
         "performance": performance,
+        "stats": stats,
+        "categories": categories,
         "items": results,
     }
 
@@ -501,8 +623,16 @@ def _item_cost(spec: LLMModelSpec, input_tokens: int, output_tokens: int) -> flo
     return (input_tokens * (spec.price_in or 0) + output_tokens * (spec.price_out or 0)) / 1_000_000
 
 
-def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
-    """Run live inference and judging, and save aggregate metrics for each model."""
+def evaluate(
+    db: Session,
+    request: LLMEvaluationRequest,
+    emit: Callable[[dict], None] | None = None,
+    cancel: threading.Event | None = None,
+) -> dict[str, Any]:
+    """Run live inference and judging, and save aggregate metrics for each model.
+
+    ``emit`` receives live progress events (see app.services.streaming).
+    """
     scored_modules = [module for module in request.modules if module != "performance"]
     judge_spec = (request.judge or request.models[0]) if scored_modules else None
     credentials = [*request.models, *([judge_spec] if judge_spec else [])]
@@ -510,9 +640,20 @@ def evaluate(db: Session, request: LLMEvaluationRequest) -> dict[str, Any]:
         _resolve_key(db, spec)
         if spec.provider == "custom":
             _custom_chat_url(spec.base_url)
-    started_at = datetime.datetime.utcnow()
-    results = [_evaluate_model(db, spec, judge_spec, request) for spec in request.models]
 
+    n = len(request.items)
+    total_calls = n * len(request.models) * (2 if scored_modules else 1)
+    progress = Progress(emit, total_calls, cancel)
+    progress.emit({
+        "type": "start", "kind": "llm", "total": total_calls, "items": n,
+        "models": [f"{m.provider}/{m.model}" for m in request.models],
+        "judge": f"{judge_spec.provider}/{judge_spec.model}" if judge_spec else None,
+    })
+    started_at = datetime.datetime.utcnow()
+    results = [_evaluate_model(db, spec, judge_spec, request, progress) for spec in request.models]
+    progress.check()
+
+    progress.status("saving", "Saving results")
     judge_label = f"{judge_spec.provider}/{judge_spec.model}" if judge_spec else None
     run_ids = []
     for result in results:

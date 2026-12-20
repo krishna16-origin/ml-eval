@@ -849,6 +849,39 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
 #themeBtn svg{transition:transform .38s var(--ease-spring)}
 #themeBtn:hover svg{transform:rotate(24deg)}
 
+
+/* ===================== live run progress + benchmarks ===================== */
+.runbar{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;align-content:start;align-self:start;gap:12px}
+.runbar-line{display:flex;align-items:center;gap:10px;min-width:0}
+.runbar-dot{width:8px;height:8px;border-radius:50%;background:var(--ink);flex:none;animation:rbPulse 1.3s ease-in-out infinite}
+.runbar.done .runbar-dot,.runbar.fail .runbar-dot{animation:none}
+.runbar.fail .runbar-dot{background:var(--bad)}
+.runbar-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;font-size:14px;color:var(--ink)}
+.runbar.live .runbar-text{background:linear-gradient(90deg,var(--muted) 0%,var(--ink) 45%,var(--muted) 90%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:rbShimmer 2.4s linear infinite}
+.runbar-meta{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.runbar-track{height:4px;border-radius:99px;background:var(--sunken);overflow:hidden}
+.runbar-fill{height:100%;width:0;border-radius:99px;background:var(--ink);transition:width .35s ease}
+.runbar.fail .runbar-fill{background:var(--bad)}
+.runbar-log summary{cursor:pointer;font-size:12px;color:var(--muted);user-select:none;width:max-content}
+.runbar-log summary:hover{color:var(--ink)}
+.runbar-log .lines{margin-top:8px;max-height:190px;overflow:auto;display:grid;gap:3px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.runbar-log .ln.err{color:var(--bad);white-space:pre-wrap}
+.runbar-log .ln.st{color:var(--ink)}
+@keyframes rbPulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+@keyframes rbShimmer{0%{background-position:120% 0}100%{background-position:-120% 0}}
+@media (prefers-reduced-motion:reduce){.runbar-dot,.runbar.live .runbar-text{animation:none}.runbar.live .runbar-text{color:var(--ink);background:none}.runbar-fill{transition:none}}
+#mode-benchmarks #bModelList{display:grid;gap:10px}
+#mode-benchmarks .model{padding:12px 14px;gap:8px;border-radius:14px;background:var(--surface);border:1px solid var(--line-subtle)}
+#mode-benchmarks .model .tag{top:-9px;left:12px;font-size:11px;padding:1px 9px}
+#mode-benchmarks .model-inline{display:grid;grid-template-columns:minmax(150px,220px) 1fr auto;gap:10px;align-items:center}
+#mode-benchmarks .model input,#mode-benchmarks .model select{padding:9px 12px;font-size:14px;border-radius:10px}
+@media (max-width:760px){#mode-benchmarks .model-inline{grid-template-columns:1fr}}
+.bench-grid{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:14px;align-items:end}
+@media (max-width:900px){.bench-grid{grid-template-columns:1fr 1fr}}
+.bench-sub{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.5}
+.price-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.price-row input{font-size:12px}
+.sec-title{margin:6px 0 -4px;font-size:15px}
 </style>
 </head>
 <body data-mode="traditional">
@@ -885,6 +918,10 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
           <button class="sb-item" type="button" data-view="llm" title="LLM evaluation">
             <svg class="ico-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="s1" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path class="s2" d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>
             <span class="sb-txt">LLM evaluation</span>
+          </button>
+          <button class="sb-item" type="button" data-view="benchmarks" title="Benchmarks">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+            <span class="sb-txt">Benchmarks</span>
           </button>
           <button class="sb-item" type="button" data-view="arena" title="Model Arena">
             <svg class="ico-arena" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect class="pane-l" x="3.5" y="4" width="6.5" height="16" rx="2"/><rect class="pane-r" x="14" y="4" width="6.5" height="16" rx="2"/></svg>
@@ -1089,6 +1126,30 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
 
   <div id="lError" class="note err" hidden style="margin-top:14px"></div>
   <div id="lResults" class="results llm-canvas-space"></div>
+</section>
+
+<!-- ============================ BENCHMARKS (live public benchmarks) ============================ -->
+<section id="mode-benchmarks" hidden>
+  <div class="lead"><h1>Benchmarks</h1>
+    <p>Run public academic benchmarks against any model. Questions are fetched live from Hugging Face, every answer comes from a real API call, and scoring is automatic (letter, number or true/false match), so there is no judge and no sample data.</p></div>
+  <div class="card" style="display:grid;gap:18px">
+    <div class="bench-grid">
+      <label class="f">Benchmark<select id="bBench"></select></label>
+      <label class="f">Questions<input type="number" id="bN" value="30" min="5" max="200" /></label>
+      <label class="f">Seed<input type="number" id="bSeed" value="42" min="0" /></label>
+      <label class="f">Max tokens<input type="number" id="bMax" placeholder="auto" min="16" max="4096" /></label>
+      <label class="f">Parallel requests<input type="number" id="bConc" value="4" min="1" max="8" /></label>
+    </div>
+    <p class="bench-sub" id="bBenchDesc"></p>
+    <div>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Models</b><button class="btn small" id="bAddModel" type="button">Add model to compare</button></div>
+      <div id="bModelList"></div>
+    </div>
+    <div class="row"><button class="btn primary" id="bRun" type="button" style="padding:11px 22px;font-size:14px">Run benchmark</button>
+      <span class="muted small">Zero-shot, temperature 0. The same seed always picks the same questions, so models are compared on identical samples.</span></div>
+  </div>
+  <div id="bError" class="note err" hidden style="margin-top:14px"></div>
+  <div id="bResults" class="results llm-canvas-space" style="margin-top:16px"></div>
 </section>
 
 <!-- ============================ MODEL ARENA (FRONTEND + HOOK) ============================ -->
@@ -1388,6 +1449,7 @@ const reportButtons = (kind) => `<div class="row"><button class="btn" onclick="e
 const VIEW_TITLES = {
   traditional: 'Traditional ML',
   llm: 'LLM evaluation',
+  benchmarks: 'Benchmarks',
   arena: 'Model Arena',
   prompts: 'Prompt Library',
   history: 'Run History',
@@ -1395,7 +1457,7 @@ const VIEW_TITLES = {
 };
 function setMode(mode) {
   if (!VIEW_TITLES[mode]) mode = 'traditional';
-  const accentMode = (mode === 'llm' || mode === 'arena' || mode === 'prompts') ? 'llm' : 'traditional';
+  const accentMode = (mode === 'llm' || mode === 'benchmarks' || mode === 'arena' || mode === 'prompts') ? 'llm' : 'traditional';
   document.body.dataset.mode = accentMode;
   document.body.dataset.view = mode;
   $$('.switch button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === mode));
@@ -1702,7 +1764,7 @@ function renderModels() {
   if (!$('#judgeSame').checked) $('#judgeBox').innerHTML = modelCard(L.judge, 0, true);
   updateSummary();
 }
-function findModel(el) { const u = +el.closest('.model').dataset.uid; return [...L.models, L.judge].find(x => x.uid === u); }
+function findModel(el) { const u = +el.closest('.model').dataset.uid; return [...L.models, L.judge, ...B.models].find(x => x.uid === u); }
 document.addEventListener('input', e => {
   const f = e.target.dataset && e.target.dataset.f; if (!f || !e.target.closest('.model')) return;
   const m = findModel(e.target);
@@ -1721,14 +1783,14 @@ document.addEventListener('change', e => {
     m.msg = '';
     m.model = '';
     m.base_url = '';
-    renderModels();
+    (B.models.includes(m) ? renderBModels : renderModels)();
     loadModels(m, true);
   }
 });
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || !b.closest('.model')) return;
   const m = findModel(b), act = b.dataset.act;
-  if (act === 'remove') { L.models = L.models.filter(x => x !== m); renderModels(); }
+  if (act === 'remove') { if (B.models.includes(m)) { B.models = B.models.filter(x => x !== m); renderBModels(); } else { L.models = L.models.filter(x => x !== m); renderModels(); } }
   if (act === 'load') {
     await loadModels(m);
   }
@@ -1829,12 +1891,13 @@ async function runLLM() {
   const same = $('#judgeSame').checked;
   if (!same && !L.judge.model.trim()) return showError('#lError', 'Choose a judge model, or tick "Use the first model as judge".');
   const body = { models: L.models.map(specOf), judge: same ? null : specOf(L.judge), items, modules: mods, max_tokens: +$('#maxTokens').value || 512, system_prompt: $('#sysPrompt').value, concurrency: +$('#concurrency').value || 4 };
-  const t0 = Date.now(); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
-  $('#lResults').innerHTML = `<div class="card row"><span class="spin"></span><b>Running ${items.length} prompts on ${L.models.length} model${L.models.length > 1 ? 's' : ''}…</b><span class="muted small" id="lTimer">0s</span></div>`;
-  const tick = setInterval(() => { const t = $('#lTimer'); if (t) t.textContent = Math.round((Date.now() - t0) / 1000) + 's'; }, 1000);
-  try { L.result = await api('/api/v1/llm/evaluate', { method: 'POST', json: body }); recordRun('llm', L.result); renderLLM(L.result); $('#lResults').scrollIntoView({ behavior: 'smooth' }); }
-  catch (err) { $('#lResults').innerHTML = ''; showError('#lError', err.message); }
-  finally { clearInterval(tick); btn.disabled = false; btn.textContent = 'Run evaluation'; }
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+  const prog = makeRunProgress('#lResults', `Starting evaluation of ${items.length} prompt${items.length > 1 ? 's' : ''}…`);
+  try {
+    const result = await runStreaming('/api/v1/llm/evaluate/stream', '/api/v1/llm/evaluate', body, prog);
+    prog.stop(); L.result = result; recordRun('llm', result); renderLLM(result); $('#lResults').scrollIntoView({ behavior: 'smooth' });
+  } catch (err) { prog.fail('Failed: ' + err.message); showError('#lError', err.message); }
+  finally { btn.disabled = false; btn.textContent = 'Run evaluation'; }
 }
 $('#lRun').addEventListener('click', runLLM);
 
@@ -1863,6 +1926,7 @@ function renderLLM(R) {
   if (scored.length >= 3) html += chartCard('chRadar', 'Scores by test'); else if (scored.length) html += chartCard('chRadar', 'Scores by test');
   if (mods.includes('performance')) html += chartCard('chTTFT', 'Time to first token', 'Lower is better.') + chartCard('chLat', 'Total response latency', 'Lower is better.') + chartCard('chTPS', 'Tokens per second', 'Higher is better.') + chartCard('chCost', 'Estimated cost per 1,000 requests', 'USD.');
   html += '</div>';
+  const extra = llmExtraCharts(R); html += extra.html;
 
   for (const mod of scored) {
     const keys = Object.keys(res[0].metrics).filter(k => (R.metric_groups[mod] || []).includes(k));
@@ -1885,10 +1949,277 @@ function renderLLM(R) {
   if (scored.length >= 3) plot('chRadar', res.map((r, i) => ({ type: 'scatterpolar', fill: 'toself', name: shortN[i], r: [...scored, scored[0]].map(m => (r.module_scores[m] ?? 0) * 100), theta: [...scored, scored[0]].map(m => MODULES[m].t), line: { color: MODEL_COLORS[i % 6] }, opacity: .75 })),
     { polar: { bgcolor: 'rgba(0,0,0,0)', radialaxis: { range: [0, 100], gridcolor: grid, linecolor: grid }, angularaxis: { gridcolor: grid, linecolor: grid } }, margin: { t: 20, r: 40, b: 50, l: 40 } });
   else if (scored.length) plot('chRadar', res.map((r, i) => ({ type: 'bar', name: shortN[i], x: scored.map(m => MODULES[m].t), y: scored.map(m => (r.module_scores[m] ?? 0) * 100), marker: { color: MODEL_COLORS[i % 6] } })), { barmode: 'group', yaxis: { range: [0, 100], gridcolor: grid } });
+  extra.draw();
   const bar = (id, fn, fmt) => { if (!document.getElementById(id)) return; plot(id, [{ type: 'bar', x: shortN, y: res.map(fn), marker: { color: res.map((_, i) => MODEL_COLORS[i % 6]) }, text: res.map(r => fmt(fn(r))), textposition: 'outside', cliponaxis: false }], { showlegend: false, yaxis: { gridcolor: grid, rangemode: 'tozero' }, margin: { t: 24, r: 10, b: 60, l: 52 } }); };
   bar('chTTFT', r => r.performance.ttft_s_mean, fmtS); bar('chLat', r => r.performance.latency_s_mean, fmtS);
   bar('chTPS', r => r.performance.tokens_per_s_mean, v => v == null ? '' : v.toFixed(0)); bar('chCost', r => r.performance.cost_per_1k_requests_usd, fmtUSD);
 }
+
+/* ===================== live progress (NDJSON streaming) ===================== */
+async function streamNDJSON(path, body, onEvent) {
+  let res;
+  try {
+    res = await fetch(API.base.replace(/\/$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
+  if (!res.ok) {
+    const b = await res.json().catch(() => null);
+    let d = b && b.detail;
+    if (Array.isArray(d)) d = d.map(x => (x.loc || []).slice(1).join('.') + ': ' + x.msg).join('; ');
+    const err = new Error(d || `Request failed (HTTP ${res.status})`); err.status = res.status; throw err;
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line) onEvent(JSON.parse(line));
+      }
+    }
+    if (buf.trim()) onEvent(JSON.parse(buf));
+  } finally { try { reader.cancel(); } catch { } }
+}
+async function runStreaming(streamPath, fallbackPath, body, prog) {
+  let result = null;
+  try {
+    await streamNDJSON(streamPath, body, ev => {
+      if (ev.type === 'result') result = ev.data;
+      else if (ev.type === 'error') throw new Error(ev.message);
+      else prog.handle(ev);
+    });
+  } catch (err) {
+    if (err.status !== 404 && err.status !== 405) throw err;
+    prog.text('This server has no live-progress endpoint yet. Running without it…');
+    result = await api(fallbackPath, { method: 'POST', json: body });
+  }
+  if (!result) throw new Error('The connection closed before results arrived. The server may have restarted or a proxy cut the connection. Try again with fewer prompts.');
+  return result;
+}
+function makeRunProgress(hostSel, firstLine) {
+  const host = $(hostSel), t0 = Date.now();
+  host.innerHTML = `<div class="runbar live" role="status" aria-live="polite">
+    <div class="runbar-line"><i class="runbar-dot"></i><span class="runbar-text"></span><span class="runbar-meta">0:00</span></div>
+    <div class="runbar-track"><div class="runbar-fill"></div></div>
+    <details class="runbar-log"><summary>Show details</summary><div class="lines"></div></details></div>`;
+  const el = host.firstElementChild, txt = $('.runbar-text', el), meta = $('.runbar-meta', el), fill = $('.runbar-fill', el), lines = $('.lines', el);
+  let pct = 0;
+  const clock = () => { const s = Math.floor((Date.now() - t0) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const paint = () => { meta.textContent = (pct ? Math.round(pct) + '% · ' : '') + clock(); };
+  const timer = setInterval(paint, 500);
+  const shortName = s => String(s || '').length > 36 ? String(s).slice(0, 35) + '…' : String(s || '');
+  const setText = s => { txt.textContent = s; };
+  const add = (text, cls = '') => {
+    const d = document.createElement('div'); d.className = 'ln ' + cls; d.textContent = text; lines.append(d);
+    while (lines.children.length > 300) lines.firstChild.remove();
+    if (lines.scrollHeight - lines.scrollTop - lines.clientHeight < 60) lines.scrollTop = lines.scrollHeight;
+  };
+  const q = ev => (ev.index != null ? ev.index + 1 : '?');
+  setText(firstLine); add(firstLine, 'st');
+  const api_ = {
+    text(s) { setText(s); add(s, 'st'); },
+    handle(ev) {
+      if (ev.type === 'start') {
+        setText(`Starting · ${ev.items} ${ev.kind === 'benchmark' ? 'questions' : 'prompts'} × ${ev.models.length} model${ev.models.length > 1 ? 's' : ''}${ev.judge ? ' · judge ' + shortName(ev.judge) : ''}`);
+      } else if (ev.type === 'status') {
+        setText(ev.message); add(ev.message, 'st');
+        if (ev.phase === 'loading' && ev.total) { pct = 100 * ev.done / ev.total * 0.1; fill.style.width = pct + '%'; }
+      } else if (ev.type === 'progress') {
+        pct = ev.percent; fill.style.width = pct + '%';
+        const where = `${shortName(ev.model)} · ${ev.phase_done} of ${ev.phase_total}`;
+        if (ev.running_accuracy != null) setText(`Asking ${where} · ${Math.round(ev.running_accuracy * 100)}% correct so far`);
+        else setText(`${ev.phase === 'judging' ? 'Judging responses' : 'Generating responses'} · ${where}`);
+        if (!ev.ok) add(`✗ #${q(ev)} ${ev.skipped ? 'skipped (no response to judge)' : ev.error || 'failed'}`, 'err');
+        else if (ev.phase === 'judging') add(`✓ scored #${q(ev)}`);
+        else add(`${ev.correct == null ? '✓' : ev.correct ? '✓ correct' : '✗ wrong'} #${q(ev)} · ${ev.latency_s}s${ev.out_tokens != null ? ' · ' + ev.out_tokens + ' tokens' : ''}`);
+        paint();
+      }
+    },
+    fail(msg) { clearInterval(timer); el.className = 'runbar fail'; setText(msg); $('details', el).open = true; paint(); },
+    stop() { clearInterval(timer); }
+  };
+  return api_;
+}
+
+/* ===================== extra LLM charts (all computed from the real run) ===================== */
+const LINE_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#06B6D4', '#A855F7'];
+const chartCardH = (id, title, hint, h) => `<div class="card chart"><h3>${title}</h3>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="plot" id="${id}" style="height:${h}px"></div></div>`;
+const axis = (title, grid, extra = {}) => Object.assign({ title: { text: title }, gridcolor: grid, zerolinecolor: grid, linecolor: grid }, extra);
+function llmExtraCharts(R) {
+  const res = R.results, scored = R.modules.filter(m => m !== 'performance');
+  const grid = cssv('--line'), names = res.map(r => r.model.length > 28 ? r.model.slice(0, 27) + '…' : r.model);
+  const itemScore = x => x.item_score != null ? x.item_score : (() => { const v = Object.values(x.scores || {}); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; })();
+  const hasScores = res.some(r => r.items.some(x => itemScore(x) != null));
+  const hasLatency = res.some(r => r.items.some(x => x.latency_s != null));
+  const cards = [], draws = [];
+  const line = (name, i, x, y, extra = {}) => Object.assign({ type: 'scatter', mode: 'lines+markers', name, x, y, line: { color: LINE_COLORS[i % 6], width: 2 }, marker: { size: 5 }, connectgaps: false }, extra);
+
+  if (hasScores) {
+    cards.push(chartCard('chRun', 'Running average score', 'Average score after each prompt. A line that settles shows the estimate is stable.'));
+    draws.push(() => plot('chRun', res.map((r, i) => { let s = 0, c = 0; const xs = [], ys = []; r.items.forEach((x, n) => { const v = itemScore(x); if (v != null) { s += v; c++; xs.push(n + 1); ys.push(100 * s / c); } }); return line(names[i], i, xs, ys); }),
+      { xaxis: axis('Prompt #', grid, { dtick: 1, rangemode: 'tozero' }), yaxis: axis('Score', grid, { range: [0, 100] }) }));
+  }
+  if (hasLatency) {
+    cards.push(chartCard('chLatLine', 'Latency per prompt', 'Seconds for each real API call, in prompt order.'));
+    draws.push(() => plot('chLatLine', res.map((r, i) => line(names[i], i, r.items.map((_, n) => n + 1), r.items.map(x => x.latency_s))),
+      { xaxis: axis('Prompt #', grid, { dtick: 1 }), yaxis: axis('Seconds', grid, { rangemode: 'tozero' }) }));
+    cards.push(chartCard('chBox', 'Latency distribution', 'Each dot is one request; the box shows median and quartiles.'));
+    draws.push(() => plot('chBox', res.map((r, i) => ({ type: 'box', name: names[i], y: r.items.map(x => x.latency_s).filter(v => v != null), boxpoints: 'all', jitter: .4, pointpos: 0, marker: { color: LINE_COLORS[i % 6], size: 5 }, line: { color: LINE_COLORS[i % 6] } })),
+      { showlegend: false, yaxis: axis('Seconds', grid, { rangemode: 'tozero' }), margin: { t: 10, r: 14, b: 60, l: 56 } }));
+    cards.push(chartCard('chScat', 'Latency vs output length', 'Longer answers take longer. Outliers point to slow or rate-limited calls.'));
+    draws.push(() => plot('chScat', res.map((r, i) => { const pts = r.items.filter(x => x.latency_s != null && !x.error); return { type: 'scatter', mode: 'markers', name: names[i], x: pts.map(x => x.out_tokens), y: pts.map(x => x.latency_s), text: pts.map(x => x.prompt.slice(0, 70)), marker: { color: LINE_COLORS[i % 6], size: 9, opacity: .8 } }; }),
+      { xaxis: axis('Output tokens', grid, { rangemode: 'tozero' }), yaxis: axis('Seconds', grid, { rangemode: 'tozero' }) }));
+  }
+  if (res.some(r => r.items.some(x => x.out_tokens))) {
+    cards.push(chartCard('chTok', 'Cumulative output tokens', 'How token usage (and therefore cost) grows across the run.'));
+    draws.push(() => plot('chTok', res.map((r, i) => { let t = 0; return line(names[i], i, r.items.map((_, n) => n + 1), r.items.map(x => (t += x.out_tokens || 0))); }),
+      { xaxis: axis('Prompt #', grid, { dtick: 1 }), yaxis: axis('Tokens', grid, { rangemode: 'tozero' }) }));
+  }
+  if (hasScores) {
+    cards.push(chartCard('chHist', 'Score distribution', 'How many prompts landed in each score band. Left-heavy means frequent failures.'));
+    draws.push(() => plot('chHist', res.map((r, i) => ({ type: 'histogram', name: names[i], x: r.items.map(x => itemScore(x)).filter(v => v != null).map(v => v * 100), xbins: { start: 0, end: 100.001, size: 10 }, marker: { color: LINE_COLORS[i % 6] }, opacity: .65 })),
+      { barmode: 'overlay', xaxis: axis('Prompt score', grid, { range: [0, 100] }), yaxis: axis('Prompts', grid) }));
+  }
+  const metricKeys = scored.flatMap(m => R.metric_groups[m] || []).filter(k => res.some(r => r.metrics[k] != null));
+  if (metricKeys.length) {
+    const h = Math.max(300, 28 * metricKeys.length + 90);
+    cards.push(chartCardH('chHeat', 'Metric heatmap', 'Every judged metric for every model (0 to 100).', h));
+    draws.push(() => plot('chHeat', [{ type: 'heatmap', x: names, y: metricKeys.map(k => METRIC_LABEL[k] || k), z: metricKeys.map(k => res.map(r => r.metrics[k] == null ? null : r.metrics[k] * 100)), zmin: 0, zmax: 100, colorscale: 'RdYlGn', text: metricKeys.map(k => res.map(r => r.metrics[k] == null ? '' : Math.round(r.metrics[k] * 100))), texttemplate: '%{text}', hoverongaps: false, colorbar: { thickness: 10 } }],
+      { margin: { t: 10, r: 10, b: 50, l: 170 }, yaxis: { autorange: 'reversed', gridcolor: grid } }));
+  }
+  const cats = [...new Set(res.flatMap(r => Object.keys(r.categories || {})))];
+  if (cats.length >= 2) {
+    cards.push(chartCard('chCat', 'Score by category', 'Average judged score per prompt category.'));
+    draws.push(() => plot('chCat', res.map((r, i) => ({ type: 'bar', name: names[i], x: cats, y: cats.map(c => r.categories[c] ? r.categories[c].mean * 100 : null), marker: { color: LINE_COLORS[i % 6] } })),
+      { barmode: 'group', yaxis: axis('Score', grid, { range: [0, 100] }) }));
+  }
+  if (res.length >= 2 && res.every(r => r.overall != null && r.performance.latency_s_mean != null)) {
+    cards.push(chartCard('chQual', 'Quality vs speed', 'Top-left is best: higher score, lower latency. Bars show the 95% interval.'));
+    draws.push(() => plot('chQual', res.map((r, i) => { const ci = r.stats && r.stats.overall_ci95; return { type: 'scatter', mode: 'markers', name: names[i], x: [r.performance.latency_s_mean], y: [r.overall * 100], marker: { color: LINE_COLORS[i % 6], size: 16 }, error_y: ci ? { type: 'data', symmetric: false, array: [(ci[1] - r.overall) * 100], arrayminus: [(r.overall - ci[0]) * 100], color: LINE_COLORS[i % 6] } : undefined }; }),
+      { xaxis: axis('Mean latency (s)', grid, { rangemode: 'tozero' }), yaxis: axis('Overall score', grid, { range: [0, 100] }) }));
+  }
+  return { html: cards.length ? `<h3 class="sec-title">Detailed charts</h3><div class="charts">${cards.join('')}</div>` : '', draw: () => draws.forEach(d => { try { d(); } catch (e) { console.error('chart failed', e); } }) };
+}
+
+/* ===================== BENCHMARKS ===================== */
+const B = { list: [], models: [newModel()], result: null };
+function bModelCard(m, idx) {
+  const P = PROVIDERS[m.provider], saved = L.saved[m.provider];
+  return `<div class="model" data-uid="${m.uid}">
+    ${B.models.length > 1 ? `<span class="tag" style="background:${MODEL_COLORS[idx % 6]}">Model ${idx + 1}</span>` : ''}
+    <div class="model-inline">
+      <select data-f="provider" aria-label="Provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <span class="input-btn">
+        <input type="text" data-f="model" list="dl-${m.uid}" value="${esc(m.model)}" placeholder="${P.hint[0] ? 'Model (e.g. ' + P.hint[0] + ')' : 'Model name'}" autocomplete="off" aria-label="Model" />
+        <button class="btn small" type="button" data-act="load">${m.loading ? '<span class="spin"></span>' : 'Load'}</button>
+      </span>
+      <div class="row" style="gap:6px">
+        ${m.provider !== 'custom' ? (saved ? '<span class="status-tag saved">Key saved</span>' : '<button class="key-link" type="button" data-act="open-keys">Set key</button>') : ''}
+        ${B.models.length > 1 ? `<button class="btn ghost small" type="button" data-act="remove" aria-label="Remove model">×</button>` : ''}
+      </div>
+      <datalist id="dl-${m.uid}">${dlOptions(m)}</datalist>
+    </div>
+    ${m.provider === 'custom' ? `<input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="Base URL (e.g. https://your-endpoint/v1)" aria-label="Base URL" />` : ''}
+    <input type="password" data-f="api_key" value="${esc(m.api_key)}" placeholder="API key (optional, otherwise the saved key is used)" autocomplete="off" style="margin-top:8px" aria-label="API key" />
+    <div class="price-row"><input type="number" step="any" min="0" data-f="price_in" value="${esc(m.price_in)}" placeholder="$ per 1M input tokens (optional)" /><input type="number" step="any" min="0" data-f="price_out" value="${esc(m.price_out)}" placeholder="$ per 1M output tokens (optional)" /></div>
+    <span class="muted small mcount" style="display:${modelMsg(m) ? 'block' : 'none'}">${modelMsg(m)}</span>
+  </div>`;
+}
+function renderBModels() { $('#bModelList').innerHTML = B.models.map(bModelCard).join(''); }
+$('#bAddModel').addEventListener('click', () => { if (B.models.length >= 4) return toast('Up to 4 models per run'); B.models.push(newModel(B.models[B.models.length - 1].provider)); renderBModels(); });
+async function initBenchmarks() {
+  try {
+    B.list = await api('/api/v1/benchmarks');
+    $('#bBench').innerHTML = B.list.map(b => `<option value="${b.id}">${esc(b.label)}</option>`).join('');
+    showBenchDesc();
+  } catch (err) { $('#bBenchDesc').textContent = 'Could not load the benchmark list: ' + err.message; }
+}
+function showBenchDesc() {
+  const b = B.list.find(x => x.id === $('#bBench').value); if (!b) return;
+  $('#bBenchDesc').innerHTML = `${esc(b.description)} Dataset: <a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.dataset)}</a>.`;
+  $('#bMax').placeholder = 'auto (' + b.default_max_tokens + ')';
+}
+$('#bBench').addEventListener('change', showBenchDesc);
+
+async function runBenchmark() {
+  showError('#bError', '');
+  if (!B.models.every(m => m.model.trim())) return showError('#bError', 'Choose a model for every provider you added.');
+  if (!$('#bBench').value) return showError('#bError', 'No benchmark is available. Check that the backend is up to date.');
+  const btn = $('#bRun');
+  const body = { benchmark: $('#bBench').value, models: B.models.map(specOf), n_questions: +$('#bN').value || 30, seed: +$('#bSeed').value || 42, max_tokens: +$('#bMax').value || null, concurrency: +$('#bConc').value || 4 };
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+  const prog = makeRunProgress('#bResults', 'Preparing benchmark…');
+  try {
+    const result = await runStreaming('/api/v1/benchmarks/run/stream', '/api/v1/benchmarks/run', body, prog);
+    prog.stop(); B.result = result; recordRun('benchmark', result); renderBenchmark(result); $('#bResults').scrollIntoView({ behavior: 'smooth' });
+  } catch (err) { prog.fail('Failed: ' + err.message); showError('#bError', err.message); }
+  finally { btn.disabled = false; btn.textContent = 'Run benchmark'; }
+}
+$('#bRun').addEventListener('click', runBenchmark);
+
+function renderBenchmark(R) {
+  const res = R.results, bm = R.benchmark, grid = cssv('--line');
+  const names = res.map(r => r.model.length > 28 ? r.model.slice(0, 27) + '…' : r.model);
+  const bestAcc = res.length > 1 ? Math.max(...res.map(r => r.accuracy)) : null;
+  const ci = r => r.accuracy_ci95 ? `${Math.round(r.accuracy_ci95[0] * 100)}–${Math.round(r.accuracy_ci95[1] * 100)}%` : '—';
+  const nErr = res.reduce((s, r) => s + r.errors, 0);
+  let html = `<div class="card"><h2 style="margin-bottom:4px">${esc(bm.label)}${res.length > 1 ? ' · model comparison' : ''}</h2>
+    <p class="muted small" style="margin-bottom:12px">${R.n_questions} questions, seed ${R.seed}, zero-shot. Data from <a href="${esc(bm.url)}" target="_blank" rel="noopener">${esc(bm.dataset)}</a>. With ${R.n_questions} questions the 95% interval is wide; raise Questions for tighter estimates.</p>
+    ${nErr ? `<div class="note err" style="margin-bottom:12px">${nErr} request${nErr > 1 ? 's' : ''} failed and ${nErr > 1 ? 'are' : 'is'} counted as wrong. See the question list below for the provider's message.</div>` : ''}
+    ${tableHTML(['Model', 'Accuracy', '95% interval', 'Correct', 'Errors', 'Latency (mean / p95)', 'Tokens/s', 'Output tokens', 'Cost'],
+    res.map((r, i) => { const p = r.performance; return [`<span class="legend"><span><i style="background:${LINE_COLORS[i % 6]}"></i>${esc(r.model)}</span></span>`, `<span class="${bestAcc != null && r.accuracy === bestAcc ? 'best' : ''}">${pill(r.accuracy)}</span>`, ci(r), `${r.correct} / ${r.total}`, r.errors, fmtS(p.latency_s_mean) + ' / ' + fmtS(p.latency_s_p95), p.tokens_per_s_mean == null ? '—' : p.tokens_per_s_mean.toFixed(0), p.output_tokens.toLocaleString(), fmtUSD(p.cost_usd)]; }))}</div>`;
+  const cards = [], draws = [];
+  const add = (id, title, hint, draw, h) => { cards.push(h ? chartCardH(id, title, hint, h) : chartCard(id, title, hint)); draws.push(draw); };
+  const chance = bm.chance;
+  add('bcAcc', 'Accuracy', 'Bars show the 95% Wilson interval' + (chance ? '; the dashed line is random guessing.' : '.'), () => plot('bcAcc', [{ type: 'bar', x: names, y: res.map(r => r.accuracy * 100), marker: { color: res.map((_, i) => LINE_COLORS[i % 6]) }, text: res.map(r => Math.round(r.accuracy * 100) + '%'), textposition: 'outside', cliponaxis: false, error_y: { type: 'data', symmetric: false, array: res.map(r => r.accuracy_ci95 ? (r.accuracy_ci95[1] - r.accuracy) * 100 : 0), arrayminus: res.map(r => r.accuracy_ci95 ? (r.accuracy - r.accuracy_ci95[0]) * 100 : 0) } }],
+    { showlegend: false, yaxis: axis('Accuracy (%)', grid, { range: [0, 105] }), shapes: chance ? [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: chance * 100, y1: chance * 100, line: { dash: 'dash', color: cssv('--muted') } }] : [], margin: { t: 24, r: 10, b: 60, l: 56 } }));
+  add('bcRun', 'Running accuracy', 'Accuracy after each question. It settles toward the true score as questions accumulate.', () => plot('bcRun', res.map((r, i) => ({ type: 'scatter', mode: 'lines+markers', name: names[i], x: r.running_accuracy.map((_, n) => n + 1), y: r.running_accuracy.map(v => v * 100), line: { color: LINE_COLORS[i % 6], width: 2 }, marker: { size: 5 } })),
+    { xaxis: axis('Question #', grid, { rangemode: 'tozero' }), yaxis: axis('Accuracy (%)', grid, { range: [0, 105] }), shapes: chance ? [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: chance * 100, y1: chance * 100, line: { dash: 'dot', color: cssv('--muted') } }] : [] }));
+  add('bcOut', 'Right, wrong and failed', 'Outcome counts per model.', () => plot('bcOut', [['Correct', r => r.correct, '#10B981'], ['Wrong', r => r.total - r.correct - r.errors, '#F59E0B'], ['Request failed', r => r.errors, '#EF4444']].map(([n, f, c]) => ({ type: 'bar', name: n, x: names, y: res.map(f), marker: { color: c } })),
+    { barmode: 'stack', yaxis: axis('Questions', grid) }));
+  add('bcLat', 'Latency per question', 'Seconds per real API call, in question order.', () => plot('bcLat', res.map((r, i) => ({ type: 'scatter', mode: 'lines+markers', name: names[i], x: r.items.map((_, n) => n + 1), y: r.items.map(x => x.latency_s), line: { color: LINE_COLORS[i % 6], width: 2 }, marker: { size: 5 }, connectgaps: false })),
+    { xaxis: axis('Question #', grid, { rangemode: 'tozero' }), yaxis: axis('Seconds', grid, { rangemode: 'tozero' }) }));
+  add('bcBox', 'Latency distribution', 'Median and quartiles; each dot is one question.', () => plot('bcBox', res.map((r, i) => ({ type: 'box', name: names[i], y: r.items.map(x => x.latency_s).filter(v => v != null), boxpoints: 'all', jitter: .4, pointpos: 0, marker: { color: LINE_COLORS[i % 6], size: 5 }, line: { color: LINE_COLORS[i % 6] } })),
+    { showlegend: false, yaxis: axis('Seconds', grid, { rangemode: 'tozero' }) }));
+  if (res.length >= 2) add('bcQS', 'Accuracy vs speed', 'Top-left is best: more accurate and faster.', () => plot('bcQS', res.map((r, i) => ({ type: 'scatter', mode: 'markers', name: names[i], x: [r.performance.latency_s_mean], y: [r.accuracy * 100], marker: { color: LINE_COLORS[i % 6], size: 16 } })),
+    { xaxis: axis('Mean latency (s)', grid, { rangemode: 'tozero' }), yaxis: axis('Accuracy (%)', grid, { range: [0, 105] }) }));
+  const subj = [...new Set(res.flatMap(r => Object.keys(r.subjects || {})))].map(s => [s, Math.max(...res.map(r => (r.subjects[s] || { n: 0 }).n))]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20).map(x => x[0]);
+  if (subj.length >= 2) {
+    const sorted = [...subj].sort((a, b) => ((res[0].subjects[a] || { accuracy: 0 }).accuracy) - ((res[0].subjects[b] || { accuracy: 0 }).accuracy));
+    add('bcSub', 'Accuracy by subject', `Up to 20 subjects. Each bar is based on only a few questions at small sample sizes, so treat it as a hint and raise Questions for reliable per-subject scores.`, () => plot('bcSub', res.map((r, i) => ({ type: 'bar', orientation: 'h', name: names[i], y: sorted.map(s => s.replace(/_/g, ' ')), x: sorted.map(s => r.subjects[s] ? r.subjects[s].accuracy * 100 : null), text: sorted.map(s => r.subjects[s] ? 'n=' + r.subjects[s].n : ''), marker: { color: LINE_COLORS[i % 6] } })),
+      { barmode: 'group', xaxis: axis('Accuracy (%)', grid, { range: [0, 105] }), margin: { t: 10, r: 14, b: 50, l: 190 } }), Math.max(340, 26 * sorted.length * Math.max(1, res.length) + 80));
+  }
+  if (res[0].answer_distribution) {
+    const letters = Object.keys(res[0].answer_distribution.true);
+    add('bcLet', 'Answer letter distribution', 'Compares the letters each model picked with the true answer key. A big skew toward one letter signals position bias.', () => plot('bcLet', [{ type: 'bar', name: 'Answer key', x: letters, y: letters.map(l => res[0].answer_distribution.true[l]), marker: { color: cssv('--muted') } }, ...res.map((r, i) => ({ type: 'bar', name: names[i], x: letters, y: letters.map(l => r.answer_distribution.predicted[l]), marker: { color: LINE_COLORS[i % 6] } }))],
+      { barmode: 'group', yaxis: axis('Questions', grid) }));
+  }
+  html += `<div class="charts">${cards.join('')}</div>`;
+
+  const qs = res[0].items;
+  html += `<div class="card"><h2 style="margin-bottom:12px">Question by question</h2><div class="stack">` + qs.map((it, n) => {
+    const marks = res.map(r => r.items[n].error ? '!' : r.items[n].correct ? '✓' : '✗').join(' ');
+    return `<details class="item"><summary>${marks} &nbsp; #${n + 1}${it.subject ? ' · ' + esc(String(it.subject).replace(/_/g, ' ')) : ''} <span class="chip">answer: ${esc(it.target)}</span></summary><div class="in">
+      <div><b class="small muted">Prompt sent</b><div class="resp">${esc(it.prompt)}</div></div>
+      ${res.map((r, i) => { const x = r.items[n]; return `<div><div class="legend" style="margin-bottom:6px"><span><i style="background:${LINE_COLORS[i % 6]}"></i><b>${esc(r.model)}</b></span><span class="muted">${x.error ? 'failed' : (x.correct ? 'correct' : 'wrong') + ' · parsed ' + esc(x.extracted == null ? 'nothing' : x.extracted) + ' · ' + fmtS(x.latency_s)}</span></div>
+        ${x.error ? `<div class="note err">${esc(x.error)}</div>` : `<div class="resp">${esc(x.response)}</div>`}</div>`; }).join('')}
+    </div></details>`;
+  }).join('') + `</div></div>
+  <div class="row"><button class="btn" onclick="exportBenchmark('json')">Download JSON</button><button class="btn" onclick="exportBenchmark('csv')">Download CSV</button></div>`;
+  $('#bResults').innerHTML = html;
+  draws.forEach(d => { try { d(); } catch (e) { console.error('chart failed', e); } });
+}
+function exportBenchmark(fmt) {
+  const R = B.result; if (!R) return;
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  if (fmt === 'json') return download(`openeval-${R.benchmark.id}-${stamp}.json`, JSON.stringify(R, null, 2), 'application/json');
+  const head = ['model', 'question_id', 'subject', 'target', 'parsed_answer', 'correct', 'error', 'latency_s', 'in_tokens', 'out_tokens', 'cost_usd', 'response'];
+  const rows = R.results.flatMap(r => r.items.map(x => [r.model, x.id, x.subject, x.target, x.extracted, x.correct, x.error, x.latency_s, x.in_tokens, x.out_tokens, x.cost_usd, x.response]));
+  download(`openeval-${R.benchmark.id}-${stamp}.csv`, [head, ...rows].map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+}
+renderBModels();
 
 /* ===================== exports ===================== */
 function csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
@@ -1936,7 +2267,8 @@ async function init() {
   } catch {
   }
   renderModels();
-  [...L.models, L.judge].forEach(m => loadModels(m, true));
+  initBenchmarks();
+  [...L.models, L.judge, ...B.models].forEach(m => loadModels(m, true));
   updateSummary();
 }
 function currentTheme() {
@@ -2052,9 +2384,11 @@ function recordRun(kind, payload) {
   const id = 'run-' + Date.now();
   const title = kind === 'traditional'
     ? ((payload.task || 'ML') + ' · ' + (payload.n_samples || 0) + ' samples')
+    : kind === 'benchmark' ? (payload.benchmark.label + ' · ' + (payload.results || []).map(r => r.model).join(' vs '))
     : ((payload.results || []).map(r => r.model).join(' vs ') || 'LLM run');
   const score = kind === 'traditional'
     ? overall(payload)
+    : kind === 'benchmark' ? ((payload.results && payload.results[0]) ? payload.results[0].accuracy : null)
     : ((payload.results && payload.results[0]) ? payload.results[0].overall : null);
   Workspace.runs.unshift({ id, kind, title, score, createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), payload });
   renderRecentSidebar();
@@ -2080,6 +2414,7 @@ $('#sbRecentList').addEventListener('click', e => {
 function openStoredRun(id) {
   const r = Workspace.runs.find(x => x.id === id); if (!r) return;
   if (r.kind === 'traditional') { T.result = r.payload; setMode('traditional'); renderTraditional(r.payload); }
+  else if (r.kind === 'benchmark') { B.result = r.payload; setMode('benchmarks'); renderBenchmark(r.payload); }
   else { L.result = r.payload; setMode('llm'); renderLLM(r.payload); }
 }
 function renderHistory() {
@@ -2096,7 +2431,7 @@ function renderHistory() {
   host.innerHTML = `<div class="scroll"><table><thead><tr><th>Evaluation</th><th>Type</th><th class="num">Score</th><th class="num">Time</th><th class="num">Actions</th></tr></thead><tbody>` +
     list.map(r => `<tr>
       <td><b>${esc(r.title)}</b></td>
-      <td><span class="chip">${r.kind === 'traditional' ? 'Traditional ML' : 'LLM'}</span></td>
+      <td><span class="chip">${r.kind === 'traditional' ? 'Traditional ML' : r.kind === 'benchmark' ? 'Benchmark' : 'LLM'}</span></td>
       <td class="num">${pill(r.score)}</td>
       <td class="num muted">${esc(r.createdAt)}</td>
       <td class="num"><button class="btn small" type="button" data-hopen="${esc(r.id)}">Open</button> <button class="btn ghost small" type="button" data-hdel="${esc(r.id)}">Remove</button></td>

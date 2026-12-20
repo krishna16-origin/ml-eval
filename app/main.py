@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from app.config import settings
 from app.database import init_db
 from app.api.routes import (
+    benchmarks,
     classification,
     experiments,
     health,
@@ -51,6 +52,7 @@ app.include_router(classification.router)
 app.include_router(regression.router)
 app.include_router(experiments.router)
 app.include_router(llm.router)
+app.include_router(benchmarks.router)
 app.include_router(settings_routes.router)
 
 
@@ -64,9 +66,9 @@ def api_info():
     return {
         "message": "OpenEval backend is running",
         "docs": "/docs",
-        "modules_live": ["classification", "regression", "llm_evaluation", "experiments", "settings"],
+        "modules_live": ["classification", "regression", "llm_evaluation", "benchmarks", "experiments", "settings"],
         "modules_planned": [
-            "benchmarking", "rag_evaluation",
+            "rag_evaluation",
             "robustness_safety", "experiment_tracking", "statistical_evaluation",
         ],
     }

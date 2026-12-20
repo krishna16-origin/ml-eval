@@ -10,6 +10,7 @@ enough to call the provider and is never returned to the frontend again.
 from __future__ import annotations
 
 import datetime
+import re
 from collections.abc import Mapping
 from typing import List, Dict, Any
 
@@ -131,6 +132,19 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
 
 def list_providers() -> List[dict]:
     return [{"id": pid, "label": cfg["label"]} for pid, cfg in PROVIDERS.items()]
+
+
+_NON_CHAT = re.compile(
+    r"(embed|rerank|retriev|guard|content-safety|topic-control|jailbreak|reward|moderation|whisper|tts|speech|"
+    r"transcri|audio|realtime|dall-e|gpt-image|imagen|stable-diffusion|sdxl|flux|clip|ocr|parse|deplot|cosmos|"
+    r"davinci|babbage|bge-|paligemma|nemoretriever|riva|maxine|fastpitch|studiovoice)",
+    re.IGNORECASE,
+)
+
+
+def is_chat_model(model_id: str) -> bool:
+    """Heuristic: hide embedding, reranker, guardrail, speech and image models from the chat model list."""
+    return not _NON_CHAT.search(model_id)
 
 
 def _require_provider(provider: str) -> Dict[str, Any]:
@@ -255,7 +269,7 @@ def fetch_live_models(
         body = resp.json()
     except ValueError as exc:
         raise ConnectionError(f"{label} returned an invalid models response.") from exc
-    models = parse(body)
+    models = [m for m in parse(body) if provider == "custom" or is_chat_model(m["id"])]
     return {
         "provider": provider,
         "fetched_at": datetime.datetime.utcnow().isoformat() + "Z",

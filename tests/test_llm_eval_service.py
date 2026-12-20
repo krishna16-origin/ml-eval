@@ -75,10 +75,10 @@ def test_evaluate_calls_live_model_and_judge_and_persists_metrics(monkeypatch):
 
     result = llm_eval_service.evaluate(db, request)
 
-    assert len(MockClient.calls) == 2
+    assert len(MockClient.calls) == 3  # access check + model + judge
     assert all(call[0] == llm_eval_service.CHAT_URLS["openai"] for call in MockClient.calls)
     assert all(call[1]["Authorization"] == "Bearer test-key" for call in MockClient.calls)
-    model_prompt = MockClient.calls[0][2]["messages"][-1]["content"]
+    model_prompt = MockClient.calls[1][2]["messages"][-1]["content"]
     assert "Why are backups useful?" in model_prompt
     assert "They allow recovery after data loss." not in model_prompt
     evaluated = result["results"][0]
@@ -110,13 +110,10 @@ def test_evaluate_surfaces_live_provider_failure_without_fabricated_response(mon
         "modules": ["performance"],
     })
 
-    result = llm_eval_service.evaluate(db, request)
-
-    row = result["results"][0]["items"][0]
-    assert row["response"] == ""
-    assert "HTTP 400" in row["error"]
-    assert row["scores"] == {}
-    assert result["results"][0]["performance"]["error_rate"] == 1
+    import pytest
+    with pytest.raises(ConnectionError, match="Cannot use openai/gpt-test.*HTTP 400"):
+        llm_eval_service.evaluate(db, request)  # fails once, up front, instead of failing every prompt
+    assert db.query(llm_eval_service.Experiment).count() == 0
 
 
 def test_live_evaluation_route_is_registered():

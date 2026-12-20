@@ -35,6 +35,10 @@ class FakeProvider(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeProvider.seen.append(body)
+        if "explode" in body["messages"][-1]["content"]:
+            return self._send(400, {"error": "boom"})
+        if body.get("model") == "bad":
+            return self._send(404, {"status": 404, "detail": "Function 'abc': Not found for account"})
         if "max_tokens" in body:  # behave like a newer OpenAI model
             return self._send(400, {"error": {"message": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."}})
         prompt = body["messages"][-1]["content"]
@@ -139,10 +143,10 @@ def test_llm_stream_reports_progress_and_adapts_parameters(env):
 
 def test_llm_stream_surfaces_provider_errors_per_prompt(env):
     client, url = env
-    spec = {"provider": "custom", "model": "m", "base_url": "http://127.0.0.1:9/v1", "api_key": "k"}
-    events = _events(client, "/api/v1/llm/evaluate/stream", {"models": [spec], "items": [{"prompt": "hi"}], "modules": ["performance"]})
+    spec = {"provider": "custom", "model": "m", "base_url": f"{url}/v1", "api_key": "k"}
+    events = _events(client, "/api/v1/llm/evaluate/stream", {"models": [spec], "items": [{"prompt": "explode now"}], "modules": ["performance"]})
     failed = [e for e in events if e["type"] == "progress" and not e["ok"]]
-    assert failed and "Could not reach" in failed[0]["error"]
+    assert failed and "HTTP 400" in failed[0]["error"]
     assert events[-1]["type"] == "result"
     assert events[-1]["data"]["results"][0]["performance"]["errors"] == 1
 
@@ -174,3 +178,14 @@ def test_non_stream_endpoints_still_work(env):
     r = client.post("/api/v1/llm/evaluate", json={"models": [spec], "items": [{"prompt": "x"}], "modules": ["performance"]})
     assert r.status_code == 200 and r.json()["results"][0]["items"][0]["response"]
     assert client.get("/api/v1/benchmarks").json()[0]["id"] == "mmlu"
+
+
+def test_unavailable_model_fails_fast_with_clear_message(env):
+    client, url = env
+    spec = {"provider": "custom", "model": "bad", "base_url": f"{url}/v1", "api_key": "k"}
+    events = _events(client, "/api/v1/llm/evaluate/stream", {"models": [spec], "items": [{"prompt": "hi"}] * 5, "modules": ["performance"]})
+    assert events[-1]["type"] == "error"
+    assert "not available to this API key" in events[-1]["message"] and "Cannot use custom/bad" in events[-1]["message"]
+    assert not [e for e in events if e["type"] == "progress"]  # no wasted per-prompt calls
+    events = _events(client, "/api/v1/benchmarks/run/stream", {"benchmark": "mmlu", "models": [spec], "n_questions": 5})
+    assert events[-1]["type"] == "error" and "Cannot use" in events[-1]["message"]

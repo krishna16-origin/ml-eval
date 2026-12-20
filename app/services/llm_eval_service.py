@@ -270,7 +270,43 @@ def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str,
         detail = detail_full[:400].replace("\n", " ")
         if api_key:
             detail = detail.replace(api_key, "[redacted]")
-        raise ConnectionError(f"{provider} returned HTTP {response.status_code}: {detail}")
+        raise ConnectionError(f"{provider} returned HTTP {response.status_code}: {detail}{_status_hint(provider, response.status_code, str(body.get('model', '')))}")
+
+
+def _status_hint(provider: str, status: int, model: str) -> str:
+    if status == 404:
+        extra = " For NVIDIA, try a model like meta/llama-3.1-8b-instruct." if provider == "nvidia" else ""
+        return f" -> '{model}' is not available to this API key, or it is not a chat model. Pick another model from the list.{extra}"
+    if status in (401, 403):
+        return f" -> The {provider} API key was rejected. Re-save it in API Keys & Settings."
+    if status == 429:
+        return f" -> {provider} is rate-limiting this key. Lower 'Parallel requests' or wait a minute."
+    return ""
+
+
+def preflight(spec: LLMModelSpec, api_key: str) -> None:
+    """One tiny real request so a wrong model, key or endpoint fails immediately with a clear message.
+
+    Only HTTP-level failures count; an empty answer from a reasoning model is fine here.
+    """
+    url, headers, body, provider = _chat_request(spec, "Reply with the word: ok", "", 16, api_key)
+    try:
+        _post_json(provider, url, headers, body, api_key)
+    except ConnectionError as exc:
+        raise ConnectionError(f"Cannot use {provider}/{spec.model}: {exc}") from exc
+
+
+def check_models(db: Session, specs: list[LLMModelSpec], progress: Any = None) -> None:
+    seen: set[tuple] = set()
+    for spec in specs:
+        ident = (spec.provider, spec.model, spec.base_url)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        if progress:
+            progress.status("checking", f"Checking access to {spec.provider}/{spec.model}")
+            progress.check()
+        preflight(spec, _resolve_key(db, spec))
 
 
 def _empty_reason(provider: str, finish: Any) -> str:
@@ -650,6 +686,7 @@ def evaluate(
     n = len(request.items)
     total_calls = n * len(request.models) * (2 if scored_modules else 1)
     progress = Progress(emit, total_calls, cancel)
+    check_models(db, credentials, progress)
     progress.emit({
         "type": "start", "kind": "llm", "total": total_calls, "items": n,
         "models": [f"{m.provider}/{m.model}" for m in request.models],

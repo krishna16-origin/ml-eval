@@ -1139,7 +1139,6 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
     <div class="bench-grid">
       <label class="f">Benchmark<select id="bBench"></select></label>
       <label class="f">Questions<input type="number" id="bN" value="30" min="5" max="15000" /></label>
-      <label class="f">Time limit (minutes)<input type="number" id="bTime" placeholder="none" min="1" max="1440" /></label>
       <label class="f">Seed<input type="number" id="bSeed" value="42" min="0" /></label>
       <label class="f">Max tokens<input type="number" id="bMax" placeholder="auto" min="16" max="4096" /></label>
       <label class="f">Parallel requests<input type="number" id="bConc" value="4" min="1" max="8" /></label>
@@ -2219,7 +2218,7 @@ async function runBenchmark() {
   if (!B.models.every(m => m.model.trim())) return showError('#bError', 'Choose a model for every provider you added.');
   if (!$('#bBench').value) return showError('#bError', 'No benchmark is available. Check that the backend is up to date.');
   const btn = $('#bRun');
-  const body = { benchmark: $('#bBench').value, models: B.models.map(specOf), n_questions: +$('#bN').value || 30, seed: +$('#bSeed').value || 42, max_tokens: +$('#bMax').value || null, concurrency: +$('#bConc').value || 4, time_limit_min: +$('#bTime').value || null, resume: $('#bResume').checked };
+  const body = { benchmark: $('#bBench').value, models: B.models.map(specOf), n_questions: +$('#bN').value || 30, seed: +$('#bSeed').value || 42, max_tokens: +$('#bMax').value || null, concurrency: +$('#bConc').value || 4, resume: $('#bResume').checked };
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
   const run = stoppable(btn);
   const prog = makeRunProgress('#bResults', 'Preparing benchmark…');
@@ -2243,7 +2242,7 @@ function renderBenchmark(R) {
     ${tableHTML(['Model', 'Accuracy', '95% interval', 'Correct', 'Errors', 'Latency (mean / p95)', 'Tokens/s', 'Output tokens', 'Cost'],
     res.map((r, i) => { const p = r.performance; return [`<span class="legend"><span><i style="background:${LINE_COLORS[i % 6]}"></i>${esc(r.model)}</span></span>`, `<span class="${bestAcc != null && r.accuracy === bestAcc ? 'best' : ''}">${pill(r.accuracy)}</span>`, ci(r), `${r.correct} / ${r.total}`, r.errors, fmtS(p.latency_s_mean) + ' / ' + fmtS(p.latency_s_p95), p.tokens_per_s_mean == null ? '—' : p.tokens_per_s_mean.toFixed(0), p.output_tokens.toLocaleString(), fmtUSD(p.cost_usd)]; }))}</div>`;
   const nSkip = res.reduce((s, r) => s + (r.skipped || 0), 0), nReused = res.reduce((s, r) => s + (r.reused || 0), 0);
-  if (nSkip || nReused) html += `<div class="note">${nSkip ? `Partial result: ${nSkip} questions were not run (time or daily limit) and are not scored. Run again with the same seed to continue. ` : ''}${nReused ? `${nReused} saved answers were reused.` : ''}</div>`;
+  if (nSkip || nReused) html += `<div class="note">${nSkip ? `Partial result: ${nSkip} questions were not run (daily request limit) and are not scored. Run again with the same seed to continue. ` : ''}${nReused ? `${nReused} saved answers were reused.` : ''}</div>`;
   const cards = [], draws = [];
   const add = (id, title, hint, draw, h) => { cards.push(h ? chartCardH(id, title, hint, h) : chartCard(id, title, hint)); draws.push(draw); };
   const chance = bm.chance;

@@ -212,7 +212,8 @@ def _is_openai_reasoning_model(model: str) -> bool:
 
 RETRY_STATUSES = {408, 409, 425, 429, 500, 502, 503, 504, 529}
 MAX_RETRIES = 3
-MAX_429_RETRIES = 6
+MAX_429_RETRIES = 30
+MAX_429_WAIT = 3600  # seconds; Stop interrupts any wait
 
 
 def _adapt_body(body: dict[str, Any], error_text: str) -> dict[str, Any] | None:
@@ -279,6 +280,10 @@ def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str,
             with httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0), follow_redirects=False) as client:
                 response = client.post(url, headers=headers, json=payload)
         except httpx.ReadTimeout as exc:
+            retries += 1
+            if retries < MAX_RETRIES:
+                pause(2.0)
+                continue
             raise ConnectionError(
                 f"{provider} did not answer within 120 s. The model may be overloaded or too slow for this prompt; "
                 "try a smaller or faster model."
@@ -303,8 +308,8 @@ def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str,
             retries += 1
             limit = MAX_429_RETRIES if response.status_code == 429 else MAX_RETRIES
             delay = _retry_delay(response, retries)
-            # A very long retry-after means a daily quota: fail now instead of hanging.
-            if retries < limit and delay <= 90:
+            # Rate limited: wait as long as the provider asks, then carry on.
+            if retries < limit and delay <= (MAX_429_WAIT if response.status_code == 429 else 90):
                 if response.status_code == 429 and spec is not None and spec._notify:
                     spec._notify("waiting", f"{provider} returned 429, retrying in {delay:.0f}s")
                 pause(delay)

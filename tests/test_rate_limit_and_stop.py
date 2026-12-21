@@ -39,14 +39,6 @@ def test_stop_before_stream_starts_cancels_the_job():
     assert seen == [True]
 
 
-def test_time_limit_refuses_late_requests():
-    s = spec(rpm=1)
-    s._deadline = rate_limiter.time.monotonic() + 5
-    rate_limiter.acquire("t-deadline", s, 1)
-    with pytest.raises(rate_limiter.OutOfBudget):
-        rate_limiter.acquire("t-deadline", s, 1)
-
-
 @pytest.mark.parametrize("bench,row", [
     ("mmlu_pro", {"question": "q", "options": list("abcdefghij"), "answer_index": 9}),
     ("openbookqa", {"question_stem": "q", "choices": {"text": ["x", "y"], "label": ["A", "B"]}, "answerKey": "B"}),

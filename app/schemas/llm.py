@@ -28,7 +28,6 @@ class LLMModelSpec(BaseModel):
     tps: float | None = Field(None, gt=0)
     _cancel: Any = PrivateAttr(None)
     _notify: Any = PrivateAttr(None)
-    _deadline: float | None = PrivateAttr(None)
 
 
 class LLMEvaluationItem(BaseModel):

@@ -332,14 +332,12 @@ def wilson_interval(correct: int, total: int, z: float = 1.96) -> list[float] | 
 # --------------------------------------------------------------------------- running
 
 def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[str, Any]],
-               request: BenchmarkRunRequest, progress: Progress,
-               deadline: float | None = None) -> dict[str, Any]:
+               request: BenchmarkRunRequest, progress: Progress) -> dict[str, Any]:
     bench = BENCHMARKS[bench_id]
     label = f"{spec.provider}/{spec.model}"
     key = llm._resolve_key(db, spec)
     max_tokens = request.max_tokens or bench["max_tokens"]
     n = len(items)
-    spec._deadline = deadline
 
     def cache_key(item: dict[str, Any]) -> str:
         raw = f"{spec.provider}|{spec.base_url}|{spec.model}|{max_tokens}|{item['prompt']}"
@@ -466,11 +464,9 @@ def run_benchmark(db: Session, request: BenchmarkRunRequest, emit: Callable[[dic
     started_at = datetime.datetime.utcnow()
     n = len(items)
     progress.total = max(n * len(request.models), 1)
-    end = time.monotonic() + request.time_limit_min * 60 if request.time_limit_min else None
     results = []
-    for position, spec in enumerate(request.models):  # each model gets an equal share of the time left
-        deadline = time.monotonic() + (end - time.monotonic()) / (len(request.models) - position) if end else None
-        results.append(_run_model(db, spec, request.benchmark, items, request, progress, deadline))
+    for spec in request.models:
+        results.append(_run_model(db, spec, request.benchmark, items, request, progress))
     progress.check()
 
     progress.status("saving", "Saving results")

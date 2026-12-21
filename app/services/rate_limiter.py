@@ -17,7 +17,7 @@ _history: dict[str, list[list[float]]] = {}  # bucket -> [[start_time, tokens], 
 
 
 class OutOfBudget(ConnectionError):
-    """The daily quota or the run's time limit leaves no room for another request."""
+    """The daily quota leaves no room for another request."""
 
 
 def bucket(provider: str, model: str, api_key: str, base_url: str | None = None) -> str:
@@ -68,9 +68,6 @@ def acquire(name: str, spec: Any, tokens: int, cancel: threading.Event | None = 
                         break
                     used -= spent
                     ready = max(ready, start + MINUTE)
-            deadline = spec._deadline
-            if deadline and max(ready, now) >= deadline:
-                raise OutOfBudget("Time limit reached.")
             if ready <= now:
                 record = [now, float(tokens)]
                 records.append(record)

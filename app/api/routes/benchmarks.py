@@ -18,10 +18,10 @@ def list_benchmarks():
 
 
 @router.post("/run/stream")
-def run_benchmark_stream(request: BenchmarkRunRequest):
+def run_benchmark_stream(request: BenchmarkRunRequest, run_id: str | None = None):
     """Run a benchmark and stream NDJSON progress events, ending with a `result` event."""
     return StreamingResponse(
-        ndjson_stream(lambda db, emit, cancel: benchmark_service.run_benchmark(db, request, emit, cancel)),
+        ndjson_stream(lambda db, emit, cancel: benchmark_service.run_benchmark(db, request, emit, cancel), run_id),
         media_type="application/x-ndjson", headers=STREAM_HEADERS,
     )
 

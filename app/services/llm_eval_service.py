@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from app.core.security import decrypt_value
 from app.models.experiment import Experiment
 from app.models.secret import ApiCredential
-from app.schemas.llm import LLMEvaluationItem, LLMEvaluationRequest, LLMModelSpec
+from app.schemas.llm import ArenaRequest, LLMEvaluationItem, LLMEvaluationRequest, LLMModelSpec
+from app.services import rate_limiter
 from app.services.settings_service import PROVIDERS
 from app.services.streaming import Progress
 
@@ -201,6 +202,7 @@ def _is_openai_reasoning_model(model: str) -> bool:
 
 RETRY_STATUSES = {408, 409, 425, 429, 500, 502, 503, 504, 529}
 MAX_RETRIES = 3
+MAX_429_RETRIES = 6
 
 
 def _adapt_body(body: dict[str, Any], error_text: str) -> dict[str, Any] | None:
@@ -230,16 +232,39 @@ def _adapt_body(body: dict[str, Any], error_text: str) -> dict[str, Any] | None:
 
 def _retry_delay(response: Any, attempt: int) -> float:
     headers = getattr(response, "headers", None) or {}
+    value = headers.get("retry-after")
+    if value is None:  # Gemini puts it in the body
+        found = re.search(r'"retryDelay":\s*"([\d.]+)s"', str(getattr(response, "text", "")))
+        value = found.group(1) if found else None
     try:
-        return min(float(headers.get("retry-after", "")), 20.0)
+        return max(float(value), 0.0)
     except (TypeError, ValueError):
-        return min(2.0 ** attempt, 8.0)
+        return min(2.0 ** attempt, 30.0 if response.status_code == 429 else 8.0)
 
 
-def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str, Any], api_key: str) -> Any:
-    """POST with retries on rate limits / 5xx and automatic parameter fixes."""
+def _estimate_tokens(body: dict[str, Any]) -> int:
+    """Rough prompt size (4 characters per token) plus the output allowance."""
+    output = body.get("max_tokens") or body.get("max_completion_tokens") \
+        or body.get("generationConfig", {}).get("maxOutputTokens") or 0
+    return len(json.dumps(body)) // 4 + int(output)
+
+
+def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str, Any], api_key: str,
+               spec: LLMModelSpec | None = None) -> Any:
+    """POST inside the key's rate limits, with retries and automatic parameter fixes."""
     payload, retries = dict(body), 0
+    cancel = (spec._cancel if spec else None) or threading.Event()
+
+    def pause(seconds: float) -> None:
+        if cancel.wait(seconds):
+            raise InterruptedError("Stopped.")
+
     while True:
+        record = None
+        if spec is not None:
+            name = rate_limiter.bucket(provider, spec.model, api_key, spec.base_url)
+            record = rate_limiter.acquire(name, spec, _estimate_tokens(payload), cancel, spec._notify)
+        started = time.perf_counter()
         try:
             with httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0), follow_redirects=False) as client:
                 response = client.post(url, headers=headers, json=payload)
@@ -251,10 +276,12 @@ def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str,
         except httpx.RequestError as exc:
             retries += 1
             if retries < MAX_RETRIES:
-                time.sleep(min(2.0 ** retries, 6.0))
+                pause(min(2.0 ** retries, 6.0))
                 continue
             raise ConnectionError(f"Could not reach {provider}: {exc}") from exc
         if response.status_code < 400:
+            response.call_seconds = time.perf_counter() - started  # excludes rate-limit waits
+            response.rate_record = record
             return response
         detail_full = response.text or ""
         if response.status_code in (400, 422):
@@ -264,8 +291,13 @@ def _post_json(provider: str, url: str, headers: dict[str, str], body: dict[str,
                 continue
         if response.status_code in RETRY_STATUSES:
             retries += 1
-            if retries < MAX_RETRIES:
-                time.sleep(_retry_delay(response, retries))
+            limit = MAX_429_RETRIES if response.status_code == 429 else MAX_RETRIES
+            delay = _retry_delay(response, retries)
+            # A very long retry-after means a daily quota: fail now instead of hanging.
+            if retries < limit and delay <= 90:
+                if response.status_code == 429 and spec is not None and spec._notify:
+                    spec._notify("waiting", f"{provider} returned 429, retrying in {delay:.0f}s")
+                pause(delay)
                 continue
         detail = detail_full[:400].replace("\n", " ")
         if api_key:
@@ -280,7 +312,7 @@ def _status_hint(provider: str, status: int, model: str) -> str:
     if status in (401, 403):
         return f" -> The {provider} API key was rejected. Re-save it in API Keys & Settings."
     if status == 429:
-        return f" -> {provider} is rate-limiting this key. Lower 'Parallel requests' or wait a minute."
+        return f" -> {provider} is rate-limiting this key. Set this key's limits (RPM, tokens/min, requests/day) on the model card, or wait."
     return ""
 
 
@@ -291,7 +323,7 @@ def preflight(spec: LLMModelSpec, api_key: str) -> None:
     """
     url, headers, body, provider = _chat_request(spec, "Reply with the word: ok", "", 16, api_key)
     try:
-        _post_json(provider, url, headers, body, api_key)
+        _post_json(provider, url, headers, body, api_key, spec)
     except ConnectionError as exc:
         raise ConnectionError(f"Cannot use {provider}/{spec.model}: {exc}") from exc
 
@@ -307,6 +339,27 @@ def check_models(db: Session, specs: list[LLMModelSpec], progress: Any = None) -
             progress.status("checking", f"Checking access to {spec.provider}/{spec.model}")
             progress.check()
         preflight(spec, _resolve_key(db, spec))
+
+
+def attach(specs: list[LLMModelSpec], progress: Progress) -> None:
+    for spec in specs:
+        spec._cancel, spec._notify = progress.cancel, progress.status
+
+
+def check_daily_budget(db: Session, planned: list[tuple[LLMModelSpec, int]]) -> None:
+    """Refuse up front a run that cannot finish inside a requests/day limit."""
+    needed: dict[str, list] = {}
+    for spec, calls in planned:
+        name = rate_limiter.bucket(spec.provider, spec.model, _resolve_key(db, spec), spec.base_url)
+        entry = needed.setdefault(name, [spec, 1, None])  # 1 = access check
+        entry[1] += calls
+        if spec.rpd:
+            entry[2] = min(spec.rpd, entry[2] or spec.rpd)
+    for name, (spec, calls, rpd) in needed.items():
+        if rpd and calls > rpd - rate_limiter.used_today(name):
+            left = max(rpd - rate_limiter.used_today(name), 0)
+            raise ValueError(f"{spec.provider}/{spec.model} needs {calls} requests but only {left} of {rpd} "
+                             "are left today. Use fewer prompts.")
 
 
 def _empty_reason(provider: str, finish: Any) -> str:
@@ -326,7 +379,7 @@ def _call_model(
     api_key: str,
 ) -> dict[str, Any]:
     url, headers, body, provider = _chat_request(spec, prompt, system_prompt, max_tokens, api_key)
-    response = _post_json(provider, url, headers, body, api_key)
+    response = _post_json(provider, url, headers, body, api_key, spec)
     try:
         payload = response.json()
     except ValueError as exc:
@@ -401,8 +454,12 @@ def _call_model(
             raise ValueError("Token counts cannot be negative.")
     except (TypeError, ValueError) as exc:
         raise ConnectionError(f"{provider} returned invalid token usage.") from exc
+    record = getattr(response, "rate_record", None)
+    if record and input_tokens + output_tokens:
+        record[1] = float(input_tokens + output_tokens)  # replace the estimate with real usage
     return {
         "text": text,
+        "latency_s": getattr(response, "call_seconds", None),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
     }
@@ -527,7 +584,7 @@ def _evaluate_model(
         started = time.perf_counter()
         try:
             result = _call_model(spec, _sample_prompt(item), request.system_prompt, request.max_tokens, api_key)
-            latency = time.perf_counter() - started
+            latency = result.get("latency_s") or time.perf_counter() - started
             row.update({
                 "response": result["text"],
                 "latency_s": latency,
@@ -686,6 +743,9 @@ def evaluate(
     n = len(request.items)
     total_calls = n * len(request.models) * (2 if scored_modules else 1)
     progress = Progress(emit, total_calls, cancel)
+    attach(credentials, progress)
+    check_daily_budget(db, [(spec, n) for spec in request.models]
+                       + ([(judge_spec, n * len(request.models))] if judge_spec else []))
     check_models(db, credentials, progress)
     progress.emit({
         "type": "start", "kind": "llm", "total": total_calls, "items": n,
@@ -733,3 +793,27 @@ def evaluate(
         "metric_groups": METRIC_KEYS,
         "metric_help": METRIC_HELP,
     }
+
+
+def compare(db: Session, request: ArenaRequest, emit: Callable[[dict], None] | None = None,
+            cancel: threading.Event | None = None) -> dict[str, Any]:
+    """Model Arena: send one prompt to two models at once, emitting each answer as it lands."""
+    progress = Progress(emit, 2, cancel)
+    sides = {"a": request.model_a, "b": request.model_b}
+    attach(list(sides.values()), progress)
+
+    def ask(side: str) -> dict[str, Any]:
+        spec = sides[side]
+        try:
+            result = _call_model(spec, request.prompt, request.system_prompt, request.max_tokens, keys[side])
+            answer = {"response": result["text"], "latency_s": result["latency_s"],
+                      "out_tokens": result["output_tokens"], "error": None}
+        except ConnectionError as exc:
+            answer = {"response": "", "latency_s": None, "out_tokens": 0, "error": str(exc)}
+        progress.emit({"type": "answer", "side": side, **answer})
+        return answer
+
+    keys = {side: _resolve_key(db, spec) for side, spec in sides.items()}  # DB stays on this thread
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {side: pool.submit(ask, side) for side in sides}
+        return {side: future.result() for side, future in futures.items()}

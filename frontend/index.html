@@ -1158,27 +1158,16 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
     <p class="muted">Compare two models side by side on a single prompt, inspect latency and output quality, and record your preference.</p></div>
 
   <div class="stack">
-    <div class="hook-banner">
-      <span>Frontend ready — connect your comparison endpoint in <code>BackendHooks.comparePrompt</code> &amp; <code>BackendHooks.voteArena</code> when ready.</span>
-      <span class="chip">Backend hook ready</span>
-    </div>
-
     <div class="card stack">
       <div class="arena-grid">
         <div class="arena-pane">
           <div class="row" style="justify-content:space-between"><h3>Model A</h3><span class="chip" id="arenaMetaA">Idle</span></div>
-          <div class="grid2">
-            <label class="f">Provider<select id="arenaProvA"></select></label>
-            <label class="f">Model<input type="text" id="arenaModelA" placeholder="e.g. gpt-4o-mini" /></label>
-          </div>
+          <div id="arenaCardA"></div>
           <div class="arena-out" id="arenaOutA"><span class="muted">Response from Model A will appear here.</span></div>
         </div>
         <div class="arena-pane">
           <div class="row" style="justify-content:space-between"><h3>Model B</h3><span class="chip" id="arenaMetaB">Idle</span></div>
-          <div class="grid2">
-            <label class="f">Provider<select id="arenaProvB"></select></label>
-            <label class="f">Model<input type="text" id="arenaModelB" placeholder="e.g. gemini-2.5-flash" /></label>
-          </div>
+          <div id="arenaCardB"></div>
           <div class="arena-out" id="arenaOutB"><span class="muted">Response from Model B will appear here.</span></div>
         </div>
       </div>
@@ -1333,11 +1322,11 @@ const API = {
     ? location.origin : (location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-2.onrender.com'))
 };
 
-async function api(path, { method = 'GET', json, form } = {}) {
+async function api(path, { method = 'GET', json, form, signal } = {}) {
   let res;
   try {
     res = await fetch(API.base.replace(/\/$/, '') + path, {
-      method, body: form || (json ? JSON.stringify(json) : undefined),
+      method, signal, body: form || (json ? JSON.stringify(json) : undefined),
       headers: json ? { 'Content-Type': 'application/json' } : undefined
     });
   } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
@@ -1348,6 +1337,18 @@ async function api(path, { method = 'GET', json, form } = {}) {
     throw new Error(d || `Request failed (HTTP ${res.status})`);
   }
   return body;
+}
+// Adds a Stop button beside a run button; returns the handle that run uses.
+function stoppable(btn) {
+  const ctl = new AbortController(), stop = document.createElement('button');
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  stop.type = 'button'; stop.className = 'btn'; stop.textContent = 'Stop';
+  stop.onclick = () => {
+    fetch(API.base.replace(/\/$/, '') + `/api/v1/llm/runs/${id}/cancel`, { method: 'POST' }).catch(() => { });
+    ctl.abort();
+  };
+  btn.after(stop);
+  return { id, signal: ctl.signal, done: () => stop.remove() };
 }
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
@@ -1560,6 +1561,7 @@ function coerceCols(table, ...cols) {
 }
 async function runTraditional() {
   showError('#tError', ''); const btn = $('#tRun'), task = $('#tTask').value;
+  let run;
   try {
     let res;
     if (T.src === 'model') {
@@ -1568,7 +1570,8 @@ async function runTraditional() {
       fd.append('model_file', T.modelFile); fd.append('data_file', T.dataFile);
       fd.append('target', $('#tTarget').value); fd.append('task', task);
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Evaluating…';
-      res = await api('/api/v1/traditional/model', { method: 'POST', form: fd });
+      run = stoppable(btn);
+      res = await api('/api/v1/traditional/model', { method: 'POST', form: fd, signal: run.signal });
     } else {
       if (!T.predTable) throw new Error('Upload a predictions file or try the sample data.');
       const g = id => ($('#' + id) || {}).value || '', payload = { task };
@@ -1585,12 +1588,13 @@ async function runTraditional() {
         if (g('mProb')) payload.y_prob = T.predTable.rows.map(r => Number(r[g('mProb')]));
       }
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Evaluating…';
-      res = await api('/api/v1/traditional/predictions', { method: 'POST', json: payload });
+      run = stoppable(btn);
+      res = await api('/api/v1/traditional/predictions', { method: 'POST', json: payload, signal: run.signal });
     }
     T.result = res; recordRun('traditional', res); renderTraditional(res);
     $('#tResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } catch (e) { showError('#tError', e.message); }
-  finally { btn.disabled = false; btn.textContent = 'Evaluate'; }
+  } catch (e) { showError('#tError', run && run.signal.aborted ? 'Stopped.' : e.message); }
+  finally { run && run.done(); btn.disabled = false; btn.textContent = 'Evaluate'; }
 }
 $('#tRun').addEventListener('click', runTraditional);
 
@@ -1738,10 +1742,19 @@ async function loadModels(m, auto = false) {
     }
   }
 }
+const LIMITS = [['rpm', 'Requests / min'], ['rpd', 'Requests / day'], ['tpm', 'Tokens / min'], ['tps', 'Tokens / sec']];
+const limitKey = m => `openeval.limits.${m.provider}|${m.model.trim()}`;
+function savedLimits(m) { try { return JSON.parse(store.get(limitKey(m))) || null; } catch { return null; } }
+function fillLimits(m) { const s = savedLimits(m); LIMITS.forEach(([k]) => m[k] = s ? s[k] || '' : ''); }
+function limitRow(m) {
+  if (LIMITS.every(([k]) => !m[k])) fillLimits(m);
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:8px">${LIMITS.map(([k, t]) =>
+    `<label class="f">${t}<input type="number" min="1" step="${k === 'tps' ? 'any' : 1}" data-f="${k}" value="${esc(m[k] || '')}" placeholder="no limit" /></label>`).join('')}</div>`;
+}
 function modelCard(m, idx, isJudge) {
   const P = PROVIDERS[m.provider], saved = L.saved[m.provider];
   return `<div class="model" data-uid="${m.uid}">
-    ${isJudge ? '<span class="tag">Judge</span>' : (L.models.length > 1 ? `<span class="tag" style="background:${MODEL_COLORS[idx % 6]}">Model ${idx + 1}</span>` : '')}
+    ${isJudge === 'arena' ? '' : isJudge ? '<span class="tag">Judge</span>' : (L.models.length > 1 ? `<span class="tag" style="background:${MODEL_COLORS[idx % 6]}">Model ${idx + 1}</span>` : '')}
     <div class="model-inline">
       <select data-f="provider" aria-label="Provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
       <span class="input-btn">
@@ -1755,6 +1768,7 @@ function modelCard(m, idx, isJudge) {
       <datalist id="dl-${m.uid}">${dlOptions(m)}</datalist>
     </div>
     ${m.provider === 'custom' ? `<input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="Base URL (e.g. https://your-endpoint/v1)" aria-label="Base URL" />` : ''}
+    ${limitRow(m)}
     <span class="muted small mcount" style="display:${modelMsg(m) ? 'block' : 'none'}">${modelMsg(m)}</span>
   </div>`;
 }
@@ -1764,11 +1778,13 @@ function renderModels() {
   if (!$('#judgeSame').checked) $('#judgeBox').innerHTML = modelCard(L.judge, 0, true);
   updateSummary();
 }
-function findModel(el) { const u = +el.closest('.model').dataset.uid; return [...L.models, L.judge, ...B.models].find(x => x.uid === u); }
+function findModel(el) { const u = +el.closest('.model').dataset.uid; return [...L.models, L.judge, ...B.models, AR.A, AR.B].find(x => x.uid === u); }
 document.addEventListener('input', e => {
   const f = e.target.dataset && e.target.dataset.f; if (!f || !e.target.closest('.model')) return;
   const m = findModel(e.target);
   m[f] = e.target.value;
+  if (LIMITS.some(([k]) => k === f) && m.model.trim()) store.set(limitKey(m), JSON.stringify(Object.fromEntries(LIMITS.map(([k]) => [k, m[k] || '']))));
+  if (f === 'model' && savedLimits(m)) { fillLimits(m); const card = e.target.closest('.model'); LIMITS.forEach(([k]) => card.querySelector(`[data-f="${k}"]`).value = m[k]); }
   if (f === 'model') updateSummary();
   if (f === 'api_key' || f === 'base_url') {
     clearTimeout(m.timer);
@@ -1783,7 +1799,8 @@ document.addEventListener('change', e => {
     m.msg = '';
     m.model = '';
     m.base_url = '';
-    (B.models.includes(m) ? renderBModels : renderModels)();
+    LIMITS.forEach(([k]) => m[k] = '');
+    (m === AR.A || m === AR.B ? renderArena : B.models.includes(m) ? renderBModels : renderModels)();
     loadModels(m, true);
   }
 });
@@ -1881,6 +1898,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && activeLlmP
 /* run */
 function specOf(m) {
   const o = { provider: m.provider, model: m.model.trim(), api_key: m.api_key.trim() || null, base_url: m.base_url.trim() || null };
+  LIMITS.forEach(([k]) => { if (Number(m[k]) > 0) o[k] = k === 'tps' ? Number(m[k]) : Math.floor(Number(m[k])); });
   if (m.price_in !== '') o.price_in = Number(m.price_in); if (m.price_out !== '') o.price_out = Number(m.price_out); return o;
 }
 async function runLLM() {
@@ -1892,12 +1910,13 @@ async function runLLM() {
   if (!same && !L.judge.model.trim()) return showError('#lError', 'Choose a judge model, or tick "Use the first model as judge".');
   const body = { models: L.models.map(specOf), judge: same ? null : specOf(L.judge), items, modules: mods, max_tokens: +$('#maxTokens').value || 512, system_prompt: $('#sysPrompt').value, concurrency: +$('#concurrency').value || 4 };
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+  const run = stoppable(btn);
   const prog = makeRunProgress('#lResults', `Starting evaluation of ${items.length} prompt${items.length > 1 ? 's' : ''}…`);
   try {
-    const result = await runStreaming('/api/v1/llm/evaluate/stream', '/api/v1/llm/evaluate', body, prog);
+    const result = await runStreaming('/api/v1/llm/evaluate/stream', '/api/v1/llm/evaluate', body, prog, run);
     prog.stop(); L.result = result; recordRun('llm', result); renderLLM(result); $('#lResults').scrollIntoView({ behavior: 'smooth' });
-  } catch (err) { prog.fail('Failed: ' + err.message); showError('#lError', err.message); }
-  finally { btn.disabled = false; btn.textContent = 'Run evaluation'; }
+  } catch (err) { if (run.signal.aborted) prog.fail('Stopped. No results were saved.'); else { prog.fail('Failed: ' + err.message); showError('#lError', err.message); } }
+  finally { run.done(); btn.disabled = false; btn.textContent = 'Run evaluation'; }
 }
 $('#lRun').addEventListener('click', runLLM);
 
@@ -1956,10 +1975,10 @@ function renderLLM(R) {
 }
 
 /* ===================== live progress (NDJSON streaming) ===================== */
-async function streamNDJSON(path, body, onEvent) {
+async function streamNDJSON(path, body, onEvent, signal) {
   let res;
   try {
-    res = await fetch(API.base.replace(/\/$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    res = await fetch(API.base.replace(/\/$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
   if (!res.ok) {
     const b = await res.json().catch(() => null);
@@ -1980,20 +1999,20 @@ async function streamNDJSON(path, body, onEvent) {
       }
     }
     if (buf.trim()) onEvent(JSON.parse(buf));
-  } finally { try { reader.cancel(); } catch { } }
+  } finally { reader.cancel().catch(() => { }); }
 }
-async function runStreaming(streamPath, fallbackPath, body, prog) {
+async function runStreaming(streamPath, fallbackPath, body, prog, run) {
   let result = null;
   try {
-    await streamNDJSON(streamPath, body, ev => {
+    await streamNDJSON(`${streamPath}?run_id=${run.id}`, body, ev => {
       if (ev.type === 'result') result = ev.data;
       else if (ev.type === 'error') throw new Error(ev.message);
       else prog.handle(ev);
-    });
+    }, run.signal);
   } catch (err) {
     if (err.status !== 404 && err.status !== 405) throw err;
     prog.text('This server has no live-progress endpoint yet. Running without it…');
-    result = await api(fallbackPath, { method: 'POST', json: body });
+    result = await api(fallbackPath, { method: 'POST', json: body, signal: run.signal });
   }
   if (!result) throw new Error('The connection closed before results arrived. The server may have restarted or a proxy cut the connection. Try again with fewer prompts.');
   return result;
@@ -2127,6 +2146,7 @@ function bModelCard(m, idx) {
     ${m.provider === 'custom' ? `<input type="url" data-f="base_url" value="${esc(m.base_url)}" placeholder="Base URL (e.g. https://your-endpoint/v1)" aria-label="Base URL" />` : ''}
     <input type="password" data-f="api_key" value="${esc(m.api_key)}" placeholder="API key (optional, otherwise the saved key is used)" autocomplete="off" style="margin-top:8px" aria-label="API key" />
     <div class="price-row"><input type="number" step="any" min="0" data-f="price_in" value="${esc(m.price_in)}" placeholder="$ per 1M input tokens (optional)" /><input type="number" step="any" min="0" data-f="price_out" value="${esc(m.price_out)}" placeholder="$ per 1M output tokens (optional)" /></div>
+    ${limitRow(m)}
     <span class="muted small mcount" style="display:${modelMsg(m) ? 'block' : 'none'}">${modelMsg(m)}</span>
   </div>`;
 }
@@ -2153,12 +2173,13 @@ async function runBenchmark() {
   const btn = $('#bRun');
   const body = { benchmark: $('#bBench').value, models: B.models.map(specOf), n_questions: +$('#bN').value || 30, seed: +$('#bSeed').value || 42, max_tokens: +$('#bMax').value || null, concurrency: +$('#bConc').value || 4 };
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+  const run = stoppable(btn);
   const prog = makeRunProgress('#bResults', 'Preparing benchmark…');
   try {
-    const result = await runStreaming('/api/v1/benchmarks/run/stream', '/api/v1/benchmarks/run', body, prog);
+    const result = await runStreaming('/api/v1/benchmarks/run/stream', '/api/v1/benchmarks/run', body, prog, run);
     prog.stop(); B.result = result; recordRun('benchmark', result); renderBenchmark(result); $('#bResults').scrollIntoView({ behavior: 'smooth' });
-  } catch (err) { prog.fail('Failed: ' + err.message); showError('#bError', err.message); }
-  finally { btn.disabled = false; btn.textContent = 'Run benchmark'; }
+  } catch (err) { if (run.signal.aborted) prog.fail('Stopped. No results were saved.'); else { prog.fail('Failed: ' + err.message); showError('#bError', err.message); } }
+  finally { run.done(); btn.disabled = false; btn.textContent = 'Run benchmark'; }
 }
 $('#bRun').addEventListener('click', runBenchmark);
 
@@ -2270,8 +2291,9 @@ async function init() {
   } catch {
   }
   renderModels();
+  renderArena();
   initBenchmarks();
-  [...L.models, L.judge, ...B.models].forEach(m => loadModels(m, true));
+  [...L.models, L.judge, ...B.models, AR.A, AR.B].forEach(m => loadModels(m, true));
   updateSummary();
 }
 function currentTheme() {
@@ -2332,16 +2354,6 @@ const BackendHooks = {
   async deletePromptSet(setId) {
     // Example: return await api('/api/v1/prompts/' + encodeURIComponent(setId), { method: 'DELETE' });
     return { stub: true, endpoint: 'DELETE /api/v1/prompts/' + setId };
-  },
-  // Connect side-by-side Model Arena execution here later (e.g. POST /api/v1/llm/compare)
-  async comparePrompt(payload) {
-    // Example: return await api('/api/v1/llm/compare', { method: 'POST', json: payload });
-    return { stub: true, endpoint: 'POST /api/v1/llm/compare', payload };
-  },
-  // Connect Model Arena voting here later (e.g. POST /api/v1/llm/compare/vote)
-  async voteArena(votePayload) {
-    // Example: return await api('/api/v1/llm/compare/vote', { method: 'POST', json: votePayload });
-    return { stub: true, endpoint: 'POST /api/v1/llm/compare/vote', votePayload };
   },
   // Connect API key removal here later (e.g. DELETE /api/v1/settings/api-keys/:provider)
   async deleteApiKey(provider) {
@@ -2525,34 +2537,37 @@ $('#promptSyncBtn').addEventListener('click', async () => {
 });
 
 /* ===================== MODEL ARENA (FRONTEND + HOOKS) ===================== */
-function initArenaSelects() {
-  const opts = Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
-  $('#arenaProvA').innerHTML = opts;
-  $('#arenaProvB').innerHTML = opts;
-  $('#arenaProvA').value = 'openai';
-  $('#arenaProvB').value = 'gemini';
+const AR = { A: newModel('openai'), B: newModel('gemini') };
+function renderArena() {
+  for (const side of ['A', 'B']) $('#arenaCard' + side).innerHTML = modelCard(AR[side], 0, 'arena');
 }
 $('#arenaRun').addEventListener('click', async () => {
-  const prompt = $('#arenaPrompt').value.trim();
-  const modelA = $('#arenaModelA').value.trim(), modelB = $('#arenaModelB').value.trim();
-  if (!prompt) return toast('Enter a prompt to compare');
-  const payload = {
-    prompt,
-    model_a: { provider: $('#arenaProvA').value, model: modelA || PROVIDERS[$('#arenaProvA').value].hint[0] || '' },
-    model_b: { provider: $('#arenaProvB').value, model: modelB || PROVIDERS[$('#arenaProvB').value].hint[0] || '' }
-  };
-  const notice = $('#arenaNotice');
-  const res = await BackendHooks.comparePrompt(payload);
-  if (res && res.stub) {
-    notice.hidden = false;
-    notice.textContent = 'Backend hook not connected yet: implement BackendHooks.comparePrompt (' + res.endpoint + ') to stream or fetch side-by-side responses.';
-    $('#arenaMetaA').textContent = 'Awaiting backend';
-    $('#arenaMetaB').textContent = 'Awaiting backend';
-    return;
-  }
+  const prompt = $('#arenaPrompt').value.trim(), notice = $('#arenaNotice'), btn = $('#arenaRun');
   notice.hidden = true;
-  if (res && res.a) { $('#arenaOutA').textContent = res.a.response || ''; $('#arenaMetaA').textContent = fmtS(res.a.latency_s); }
-  if (res && res.b) { $('#arenaOutB').textContent = res.b.response || ''; $('#arenaMetaB').textContent = fmtS(res.b.latency_s); }
+  if (!prompt) return toast('Enter a prompt to compare');
+  if (!AR.A.model.trim() || !AR.B.model.trim()) return toast('Choose a model on both sides');
+  const body = { prompt, model_a: specOf(AR.A), model_b: specOf(AR.B), system_prompt: $('#sysPrompt').value, max_tokens: Math.max(+$('#maxTokens').value || 0, 1024) };
+  const pending = new Set(['A', 'B']);
+  pending.forEach(x => { $('#arenaOut' + x).textContent = 'Waiting for the answer…'; $('#arenaMeta' + x).textContent = 'Running'; });
+  $$('#arenaVotes button').forEach(b => b.classList.remove('voted'));
+  btn.disabled = true;
+  const run = stoppable(btn);
+  try {
+    await streamNDJSON(`/api/v1/llm/compare/stream?run_id=${run.id}`, body, ev => {
+      if (ev.type === 'error') throw new Error(ev.message);
+      if (ev.type === 'status') { notice.hidden = false; notice.textContent = ev.message; }
+      if (ev.type !== 'answer') return;
+      const x = ev.side.toUpperCase(); pending.delete(x);
+      $('#arenaOut' + x).textContent = ev.error || ev.response;
+      $('#arenaMeta' + x).textContent = ev.error ? 'Failed' : `${fmtS(ev.latency_s)} · ${ev.out_tokens} tokens`;
+    }, run.signal);
+    notice.hidden = true;
+    if (pending.size) throw new Error('The connection closed before both answers arrived.');
+  } catch (err) {
+    notice.hidden = false;
+    notice.textContent = run.signal.aborted ? 'Stopped.' : err.message;
+    pending.forEach(x => { $('#arenaOut' + x).textContent = ''; $('#arenaMeta' + x).textContent = run.signal.aborted ? 'Stopped' : 'Failed'; });
+  } finally { run.done(); btn.disabled = false; }
 });
 $('#arenaClear').addEventListener('click', () => {
   $('#arenaPrompt').value = '';
@@ -2562,10 +2577,13 @@ $('#arenaClear').addEventListener('click', () => {
   $('#arenaOutB').innerHTML = '<span class="muted">Response from Model B will appear here.</span>';
   $$('#arenaVotes button').forEach(b => b.classList.remove('voted'));
 });
-$$('#arenaVotes button').forEach(b => b.addEventListener('click', async () => {
+$$('#arenaVotes button').forEach(b => b.addEventListener('click', () => {
+  if (!AR.A.model.trim() || !AR.B.model.trim()) return toast('Compare two models first');
   $$('#arenaVotes button').forEach(x => x.classList.toggle('voted', x === b));
-  const res = await BackendHooks.voteArena({ winner: b.dataset.vote, prompt: $('#arenaPrompt').value.trim() });
-  toast(res && res.stub ? 'Vote recorded locally (connect BackendHooks.voteArena to store)' : 'Vote saved');
+  let votes = []; try { votes = JSON.parse(store.get('openeval.votes')) || []; } catch { }
+  votes.push({ winner: b.dataset.vote, a: AR.A.model, b: AR.B.model, prompt: $('#arenaPrompt').value.trim(), at: new Date().toISOString() });
+  store.set('openeval.votes', JSON.stringify(votes.slice(-200)));
+  toast('Vote saved in this browser');
 }));
 
 /* ===================== SETTINGS & API KEYS VIEW ===================== */
@@ -2635,8 +2653,8 @@ $('#setPrefsSave').addEventListener('click', async () => {
   toast(res && res.stub ? 'Preferences applied locally (connect BackendHooks.saveWorkspaceSettings to persist)' : 'Preferences saved');
 });
 
-initArenaSelects(); renderPromptLibrary(); renderRecentSidebar();
-fillTasks(); renderModels(); renderTests(); setMode(location.hash.replace('#', '') || 'traditional'); init();
+renderPromptLibrary(); renderRecentSidebar();
+fillTasks(); renderArena(); renderModels(); renderTests(); setMode(location.hash.replace('#', '') || 'traditional'); init();
 </script>
 </body>
 </html>

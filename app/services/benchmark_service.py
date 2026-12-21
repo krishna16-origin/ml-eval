@@ -280,7 +280,7 @@ def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[
         started = time.perf_counter()
         try:
             result = llm._call_model(spec, item["prompt"], "", max_tokens, key)
-            latency = time.perf_counter() - started
+            latency = result.get("latency_s") or time.perf_counter() - started
             extracted, correct = score_response(bench["kind"], item, result["text"])
             row.update({"response": result["text"], "extracted": extracted, "correct": correct, "latency_s": latency,
                         "in_tokens": result["input_tokens"], "out_tokens": result["output_tokens"],
@@ -359,6 +359,8 @@ def run_benchmark(db: Session, request: BenchmarkRunRequest, emit: Callable[[dic
     progress = Progress(emit, n * len(request.models), cancel)
     progress.emit({"type": "start", "kind": "benchmark", "benchmark": bench["label"], "total": n * len(request.models),
                    "items": n, "models": [f"{m.provider}/{m.model}" for m in request.models]})
+    llm.attach(request.models, progress)
+    llm.check_daily_budget(db, [(spec, n) for spec in request.models])
     llm.check_models(db, list(request.models), progress)
     progress.status("loading", f"Loading {bench['label']} questions from Hugging Face")
     items = load_items(request.benchmark, n, request.seed, progress.emit)

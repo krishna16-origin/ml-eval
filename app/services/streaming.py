@@ -28,6 +28,12 @@ from app.database import SessionLocal
 logger = logging.getLogger("openeval.stream")
 _DONE = object()
 HEARTBEAT_SECONDS = 8
+_runs: dict[str, threading.Event] = {}
+
+
+def cancel_run(run_id: str) -> None:
+    """Stop button: flag a run (even one that has not registered yet) as cancelled."""
+    _runs.setdefault(run_id, threading.Event()).set()
 
 
 class Progress:
@@ -81,10 +87,11 @@ def _line(event: dict) -> bytes:
     return (json.dumps(clean_json(event), default=str, allow_nan=False) + "\n").encode()
 
 
-def ndjson_stream(job: Callable[[Any, Callable[[dict], None], threading.Event], dict]) -> Iterator[bytes]:
+def ndjson_stream(job: Callable[[Any, Callable[[dict], None], threading.Event], dict],
+                  run_id: str | None = None) -> Iterator[bytes]:
     """Run ``job(db, emit, cancel)`` in a worker thread and yield its events."""
     events: queue.Queue = queue.Queue()
-    cancel = threading.Event()
+    cancel = _runs.setdefault(run_id, threading.Event()) if run_id else threading.Event()
 
     def worker() -> None:
         db = SessionLocal()
@@ -119,3 +126,4 @@ def ndjson_stream(job: Callable[[Any, Callable[[dict], None], threading.Event], 
             yield _line(item)
     finally:
         cancel.set()  # client went away (or we finished): stop launching new API calls
+        _runs.pop(run_id, None)

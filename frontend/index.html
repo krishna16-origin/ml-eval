@@ -1413,9 +1413,22 @@ function plotBase(extra = {}) {
     legend: { orientation: 'h', y: -0.22 }
   }, extra);
 }
+// Keep each bar about 32px thick however few categories there are.
+function barGap(el, data, layout) {
+  const bars = data.filter(t => t.type === 'bar');
+  if (!bars.length) return {};
+  const flat = bars[0].orientation === 'h';
+  const count = new Set(bars.flatMap(t => (flat ? t.y : t.x) || [])).size || 1;
+  const m = Object.assign({ t: 10, r: 14, b: 44, l: 52 }, layout && layout.margin);
+  const room = flat ? (el.clientHeight || 320) - m.t - m.b : (el.clientWidth || 400) - m.l - m.r;
+  const groups = layout && ['stack', 'overlay'].includes(layout.barmode) ? 1 : bars.length;
+  return { bargap: 1 - Math.min(0.7, groups * 32 / (room / count)), bargroupgap: 0 };
+}
 function plot(id, data, layout) {
   CHARTS.add(id);
-  Plotly.newPlot(id, data, plotBase(layout), { responsive: true, displaylogo: false, displayModeBar: false });
+  const el = document.getElementById(id);
+  // staticPlot: no zoom, drag, pan or scroll capture on any chart
+  Plotly.newPlot(el, data, plotBase({ ...layout, ...barGap(el, data, layout) }), { responsive: true, staticPlot: true });
 }
 const chartCard = (id, title, hint = '') => `<div class="card chart"><h3>${title}</h3>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="plot square" id="${id}"></div></div>`;
 

@@ -3,7 +3,7 @@ import threading
 import pytest
 
 from app.schemas.llm import LLMModelSpec
-from app.services import rate_limiter, streaming
+from app.services import benchmark_service, rate_limiter, streaming
 
 
 def spec(**limits):
@@ -37,3 +37,23 @@ def test_stop_before_stream_starts_cancels_the_job():
     streaming.cancel_run("abc")
     list(streaming.ndjson_stream(job, "abc"))
     assert seen == [True]
+
+
+def test_time_limit_refuses_late_requests():
+    s = spec(rpm=1)
+    s._deadline = rate_limiter.time.monotonic() + 5
+    rate_limiter.acquire("t-deadline", s, 1)
+    with pytest.raises(rate_limiter.OutOfBudget):
+        rate_limiter.acquire("t-deadline", s, 1)
+
+
+@pytest.mark.parametrize("bench,row", [
+    ("mmlu_pro", {"question": "q", "options": list("abcdefghij"), "answer_index": 9}),
+    ("openbookqa", {"question_stem": "q", "choices": {"text": ["x", "y"], "label": ["A", "B"]}, "answerKey": "B"}),
+    ("sciq", {"question": "q", "correct_answer": "r", "distractor1": "a", "distractor2": "b", "distractor3": "c"}),
+    ("medmcqa", {"question": "q", "opa": "a", "opb": "b", "opc": "c", "opd": "d", "cop": 2}),
+    ("race_high", {"article": "p", "question": "q", "options": list("abcd"), "answer": "C"}),
+])
+def test_new_dataset_rows(bench, row):
+    item = benchmark_service.normalize_row(bench, 0, row, 1)
+    assert item["target"] in item["letters"]

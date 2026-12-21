@@ -1135,7 +1135,8 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
   <div class="card" style="display:grid;gap:18px">
     <div class="bench-grid">
       <label class="f">Benchmark<select id="bBench"></select></label>
-      <label class="f">Questions<input type="number" id="bN" value="30" min="5" max="200" /></label>
+      <label class="f">Questions<input type="number" id="bN" value="30" min="5" max="15000" /></label>
+      <label class="f">Time limit (minutes)<input type="number" id="bTime" placeholder="none" min="1" max="1440" /></label>
       <label class="f">Seed<input type="number" id="bSeed" value="42" min="0" /></label>
       <label class="f">Max tokens<input type="number" id="bMax" placeholder="auto" min="16" max="4096" /></label>
       <label class="f">Parallel requests<input type="number" id="bConc" value="4" min="1" max="8" /></label>
@@ -1145,6 +1146,8 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
       <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Models</b><button class="btn small" id="bAddModel" type="button">Add model to compare</button></div>
       <div id="bModelList"></div>
     </div>
+    <label class="row"><input type="checkbox" id="bResume" checked /> Reuse saved answers (resumes a stopped or unfinished run)</label>
+    <p class="muted small" id="bEta"></p>
     <div class="row"><button class="btn primary" id="bRun" type="button" style="padding:11px 22px;font-size:14px">Run benchmark</button>
       <span class="muted small">Zero-shot, temperature 0. The same seed always picks the same questions, so models are compared on identical samples.</span></div>
   </div>
@@ -2166,19 +2169,31 @@ function showBenchDesc() {
 }
 $('#bBench').addEventListener('change', showBenchDesc);
 
+// Rough run time from the entered limits, assuming about 700 tokens per question.
+function benchEta() {
+  const n = +$('#bN').value || 30;
+  let minutes = 0, limited = false;
+  for (const m of B.models) {
+    const rates = [+m.rpm, m.tpm / 700, m.tps * 60 / 700].filter(x => x > 0);
+    if (rates.length) { minutes += n / Math.min(...rates); limited = true; }
+    if (+m.rpd && n > +m.rpd) { $('#bEta').textContent = `The daily limit covers ${m.rpd} of ${n} questions. Run again the next day to continue.`; return; }
+  }
+  $('#bEta').textContent = limited ? `At your limits this takes at least about ${Math.ceil(minutes)} min.` : '';
+}
+$('#mode-benchmarks').addEventListener('input', benchEta);
 async function runBenchmark() {
   showError('#bError', '');
   if (!B.models.every(m => m.model.trim())) return showError('#bError', 'Choose a model for every provider you added.');
   if (!$('#bBench').value) return showError('#bError', 'No benchmark is available. Check that the backend is up to date.');
   const btn = $('#bRun');
-  const body = { benchmark: $('#bBench').value, models: B.models.map(specOf), n_questions: +$('#bN').value || 30, seed: +$('#bSeed').value || 42, max_tokens: +$('#bMax').value || null, concurrency: +$('#bConc').value || 4 };
+  const body = { benchmark: $('#bBench').value, models: B.models.map(specOf), n_questions: +$('#bN').value || 30, seed: +$('#bSeed').value || 42, max_tokens: +$('#bMax').value || null, concurrency: +$('#bConc').value || 4, time_limit_min: +$('#bTime').value || null, resume: $('#bResume').checked };
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
   const run = stoppable(btn);
   const prog = makeRunProgress('#bResults', 'Preparing benchmark…');
   try {
     const result = await runStreaming('/api/v1/benchmarks/run/stream', '/api/v1/benchmarks/run', body, prog, run);
     prog.stop(); B.result = result; recordRun('benchmark', result); renderBenchmark(result); $('#bResults').scrollIntoView({ behavior: 'smooth' });
-  } catch (err) { if (run.signal.aborted) prog.fail('Stopped. No results were saved.'); else { prog.fail('Failed: ' + err.message); showError('#bError', err.message); } }
+  } catch (err) { if (run.signal.aborted) prog.fail('Stopped. Finished answers are kept; run again to continue.'); else { prog.fail('Failed: ' + err.message); showError('#bError', err.message); } }
   finally { run.done(); btn.disabled = false; btn.textContent = 'Run benchmark'; }
 }
 $('#bRun').addEventListener('click', runBenchmark);
@@ -2194,6 +2209,8 @@ function renderBenchmark(R) {
     ${nErr ? `<div class="note err" style="margin-bottom:12px">${nErr} request${nErr > 1 ? 's' : ''} failed and ${nErr > 1 ? 'are' : 'is'} counted as wrong. See the question list below for the provider's message.</div>` : ''}
     ${tableHTML(['Model', 'Accuracy', '95% interval', 'Correct', 'Errors', 'Latency (mean / p95)', 'Tokens/s', 'Output tokens', 'Cost'],
     res.map((r, i) => { const p = r.performance; return [`<span class="legend"><span><i style="background:${LINE_COLORS[i % 6]}"></i>${esc(r.model)}</span></span>`, `<span class="${bestAcc != null && r.accuracy === bestAcc ? 'best' : ''}">${pill(r.accuracy)}</span>`, ci(r), `${r.correct} / ${r.total}`, r.errors, fmtS(p.latency_s_mean) + ' / ' + fmtS(p.latency_s_p95), p.tokens_per_s_mean == null ? '—' : p.tokens_per_s_mean.toFixed(0), p.output_tokens.toLocaleString(), fmtUSD(p.cost_usd)]; }))}</div>`;
+  const nSkip = res.reduce((s, r) => s + (r.skipped || 0), 0), nReused = res.reduce((s, r) => s + (r.reused || 0), 0);
+  if (nSkip || nReused) html += `<div class="note">${nSkip ? `Partial result: ${nSkip} questions were not run (time or daily limit) and are not scored. Run again with the same seed to continue. ` : ''}${nReused ? `${nReused} saved answers were reused.` : ''}</div>`;
   const cards = [], draws = [];
   const add = (id, title, hint, draw, h) => { cards.push(h ? chartCardH(id, title, hint, h) : chartCard(id, title, hint)); draws.push(draw); };
   const chance = bm.chance;
@@ -2223,7 +2240,7 @@ function renderBenchmark(R) {
   html += `<div class="charts">${cards.join('')}</div>`;
 
   const qs = res[0].items;
-  html += `<div class="card"><h2 style="margin-bottom:12px">Question by question</h2><div class="stack">` + qs.map((it, n) => {
+  html += `<div class="card"><h2 style="margin-bottom:12px">Question by question${qs.length > 200 ? ' (first 200; download for all)' : ''}</h2><div class="stack">` + qs.slice(0, 200).map((it, n) => {
     const marks = res.map(r => r.items[n].error ? '!' : r.items[n].correct ? '✓' : '✗').join(' ');
     return `<details class="item"><summary>${marks} &nbsp; #${n + 1}${it.subject ? ' · ' + esc(String(it.subject).replace(/_/g, ' ')) : ''} <span class="chip">answer: ${esc(it.target)}</span></summary><div class="in">
       <div><b class="small muted">Prompt sent</b><div class="resp">${esc(it.prompt)}</div></div>

@@ -16,6 +16,10 @@ _lock = threading.Lock()
 _history: dict[str, list[list[float]]] = {}  # bucket -> [[start_time, tokens], ...]
 
 
+class OutOfBudget(ConnectionError):
+    """The daily quota or the run's time limit leaves no room for another request."""
+
+
 def bucket(provider: str, model: str, api_key: str, base_url: str | None = None) -> str:
     digest = hashlib.sha256(api_key.encode()).hexdigest()[:12]
     return f"{provider}|{base_url or ''}|{model}|{digest}"
@@ -46,7 +50,7 @@ def acquire(name: str, spec: Any, tokens: int, cancel: threading.Event | None = 
             records[:] = [r for r in records if now - r[0] < DAY]
             if spec.rpd and len(records) >= spec.rpd:
                 hours = (records[-spec.rpd][0] + DAY - now) / 3600
-                raise ConnectionError(f"Daily limit of {spec.rpd} requests reached. Next slot in about {hours:.1f} h.")
+                raise OutOfBudget(f"Daily limit of {spec.rpd} requests reached. Next slot in about {hours:.1f} h.")
             minute = [r for r in records if now - r[0] < MINUTE]
             ready = now
             if records:  # even spacing: providers also reject short bursts
@@ -64,6 +68,9 @@ def acquire(name: str, spec: Any, tokens: int, cancel: threading.Event | None = 
                         break
                     used -= spent
                     ready = max(ready, start + MINUTE)
+            deadline = spec._deadline
+            if deadline and max(ready, now) >= deadline:
+                raise OutOfBudget("Time limit reached.")
             if ready <= now:
                 record = [now, float(tokens)]
                 records.append(record)

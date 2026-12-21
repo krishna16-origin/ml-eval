@@ -69,13 +69,15 @@ class FakeHF(BaseHTTPRequestHandler):
 
     def do_GET(self):
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
-        offset = int(q["offset"])
-        if q["dataset"] == "cais/mmlu":
-            row = {"question": f"Question {offset}?", "subject": "college_biology" if offset % 2 else "astronomy",
-                   "choices": ["w", "x", "y", "z"], "answer": 1}
-        else:
-            row = {"question": f"What is 6*7 (#{offset})?", "answer": "6*7=42\n#### 42"}
-        data = json.dumps({"rows": [{"row_idx": offset, "row": row}], "num_rows_total": 500}).encode()
+        def make(offset):
+            if q["dataset"] == "cais/mmlu":
+                return {"question": f"Question {offset}?", "subject": "college_biology" if offset % 2 else "astronomy",
+                        "choices": ["w", "x", "y", "z"], "answer": 1}
+            return {"question": f"What is 6*7 (#{offset})?", "answer": "6*7=42\n#### 42"}
+
+        start = int(q["offset"])
+        rows = [{"row_idx": i, "row": make(i)} for i in range(start, min(start + int(q["length"]), 500))]
+        data = json.dumps({"rows": rows, "num_rows_total": 500}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -189,3 +191,12 @@ def test_unavailable_model_fails_fast_with_clear_message(env):
     assert not [e for e in events if e["type"] == "progress"]  # no wasted per-prompt calls
     events = _events(client, "/api/v1/benchmarks/run/stream", {"benchmark": "mmlu", "models": [spec], "n_questions": 5})
     assert events[-1]["type"] == "error" and "Cannot use" in events[-1]["message"]
+
+
+def test_second_run_reuses_saved_answers(env):
+    client, url = env
+    spec = {"provider": "custom", "model": "fake-model", "base_url": f"{url}/v1", "api_key": "k"}
+    body = {"benchmark": "mmlu", "models": [spec], "n_questions": 120, "seed": 3}
+    first = _events(client, "/api/v1/benchmarks/run/stream", body)[-1]["data"]["results"][0]
+    second = _events(client, "/api/v1/benchmarks/run/stream", body)[-1]["data"]["results"][0]
+    assert first["reused"] == 0 and second["reused"] == 120

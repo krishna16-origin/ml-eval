@@ -32,6 +32,6 @@ def get_db():
 def init_db():
     """Create all tables. Called once on app startup."""
     # Import models here so they're registered on Base.metadata before create_all
-    from app.models import experiment, secret  # noqa: F401
+    from app.models import answer, experiment, secret  # noqa: F401
 
     Base.metadata.create_all(bind=engine)

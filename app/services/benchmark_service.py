@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import math
 import os
 import random
@@ -24,15 +25,17 @@ from typing import Any, Callable
 import httpx
 from sqlalchemy.orm import Session
 
+from app.models.answer import BenchmarkAnswer
 from app.models.experiment import Experiment
 from app.schemas.benchmark import BenchmarkRunRequest
 from app.schemas.llm import LLMModelSpec
 from app.services import llm_eval_service as llm
+from app.services.rate_limiter import OutOfBudget
 from app.services.streaming import Progress
 
 # Override with OPENEVAL_HF_ROWS_URL to point at a mirror of the Hugging Face datasets-server.
 HF_ROWS_URL = os.getenv("OPENEVAL_HF_ROWS_URL", "https://datasets-server.huggingface.co/rows")
-LETTERS = "ABCDEFGH"
+LETTERS = "ABCDEFGHIJ"
 
 BENCHMARKS: dict[str, dict[str, Any]] = {
     "mmlu": {
@@ -54,6 +57,41 @@ BENCHMARKS: dict[str, dict[str, Any]] = {
         "label": "TruthfulQA (MC1)", "kind": "mc", "dataset": "truthfulqa/truthful_qa", "config": "multiple_choice", "split": "validation",
         "description": "Does the model repeat common misconceptions? One true answer among several (Lin et al., 2022).",
         "url": "https://huggingface.co/datasets/truthfulqa/truthful_qa", "chance": None, "max_tokens": 512,
+    },
+    "mmlu_pro": {
+        "label": "MMLU-Pro", "kind": "mc", "dataset": "TIGER-Lab/MMLU-Pro", "config": "default", "split": "test",
+        "description": "Harder MMLU with up to ten options.",
+        "url": "https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro", "chance": None, "max_tokens": 512,
+    },
+    "arc_easy": {
+        "label": "ARC-Easy", "kind": "mc", "dataset": "allenai/ai2_arc", "config": "ARC-Easy", "split": "test",
+        "description": "Easier grade-school science questions.",
+        "url": "https://huggingface.co/datasets/allenai/ai2_arc", "chance": 0.25, "max_tokens": 512,
+    },
+    "openbookqa": {
+        "label": "OpenBookQA", "kind": "mc", "dataset": "allenai/openbookqa", "config": "main", "split": "test",
+        "description": "Elementary science needing common knowledge.",
+        "url": "https://huggingface.co/datasets/allenai/openbookqa", "chance": 0.25, "max_tokens": 512,
+    },
+    "commonsenseqa": {
+        "label": "CommonsenseQA", "kind": "mc", "dataset": "tau/commonsense_qa", "config": "default", "split": "validation",
+        "description": "Everyday commonsense, five options.",
+        "url": "https://huggingface.co/datasets/tau/commonsense_qa", "chance": 0.2, "max_tokens": 512,
+    },
+    "sciq": {
+        "label": "SciQ", "kind": "mc", "dataset": "allenai/sciq", "config": "default", "split": "test",
+        "description": "Crowdsourced science exam questions.",
+        "url": "https://huggingface.co/datasets/allenai/sciq", "chance": 0.25, "max_tokens": 512,
+    },
+    "medmcqa": {
+        "label": "MedMCQA", "kind": "mc", "dataset": "openlifescienceai/medmcqa", "config": "default", "split": "validation",
+        "description": "Indian medical entrance exam questions.",
+        "url": "https://huggingface.co/datasets/openlifescienceai/medmcqa", "chance": 0.25, "max_tokens": 512,
+    },
+    "race_high": {
+        "label": "RACE (high school)", "kind": "mc", "dataset": "ehovy/race", "config": "high", "split": "test",
+        "description": "Reading comprehension over exam passages.",
+        "url": "https://huggingface.co/datasets/ehovy/race", "chance": 0.25, "max_tokens": 512,
     },
     "gsm8k": {
         "label": "GSM8K", "kind": "math", "dataset": "openai/gsm8k", "config": "main", "split": "test",
@@ -136,9 +174,21 @@ def normalize_row(benchmark_id: str, row_idx: int, row: dict[str, Any], seed: in
     kind = BENCHMARKS[benchmark_id]["kind"]
     if benchmark_id == "mmlu":
         return _mc_item(uid, row["question"], [str(c) for c in row["choices"]], int(row["answer"]), row.get("subject"))
-    if benchmark_id == "arc_challenge":
+    if benchmark_id == "mmlu_pro":
+        return _mc_item(uid, row["question"], [str(o) for o in row["options"]], int(row["answer_index"]), row.get("category"))
+    if benchmark_id == "sciq":
+        options = [row["correct_answer"], row["distractor1"], row["distractor2"], row["distractor3"]]
+        order = list(range(4))
+        random.Random(f"{seed}-{row_idx}").shuffle(order)
+        return _mc_item(uid, row["question"], [options[i] for i in order], order.index(0))
+    if benchmark_id == "medmcqa":
+        return _mc_item(uid, row["question"], [row[k] for k in ("opa", "opb", "opc", "opd")], int(row["cop"]), row.get("subject_name"))
+    if benchmark_id == "race_high":
+        question = f"Passage: {row['article'].strip()}\n\n{row['question']}"
+        return _mc_item(uid, question, list(row["options"]), "ABCD".index(row["answer"]))
+    if benchmark_id in ("arc_challenge", "arc_easy", "openbookqa", "commonsenseqa"):
         texts, labels = row["choices"]["text"], row["choices"]["label"]
-        return _mc_item(uid, row["question"], [str(t) for t in texts], list(labels).index(row["answerKey"]))
+        return _mc_item(uid, row.get("question_stem") or row["question"], [str(t) for t in texts], list(labels).index(row["answerKey"]))
     if benchmark_id == "hellaswag":
         endings = [_clean_hellaswag(e) for e in row["endings"]]
         question = f"{row.get('activity_label', '')}: {_clean_hellaswag(row['ctx'])}".strip(": ")
@@ -176,24 +226,30 @@ def load_items(benchmark_id: str, n: int, seed: int, emit: Callable[[dict], None
         raise ConnectionError(f"{bench['label']} reports no rows for split '{split}'.")
     n = min(n, total)
     indices = sorted(random.Random(seed).sample(range(total), n))
+    pages: dict[int, list[int]] = {}
+    for idx in indices:
+        pages.setdefault(idx - idx % 100, []).append(idx)
     done, lock = [0], threading.Lock()
 
-    def fetch(idx: int) -> dict[str, Any]:
-        body = _fetch_rows(ds, cfg, split, idx, 1)
+    def fetch(offset: int) -> list[dict[str, Any]]:
+        wanted = pages[offset]
+        single = len(wanted) == 1
+        body = _fetch_rows(ds, cfg, split, wanted[0] if single else offset, 1 if single else min(100, total - offset))
         rows = body["rows"]
-        if not rows:
-            raise ConnectionError(f"{bench['label']} row {idx} was empty.")
-        item = normalize_row(benchmark_id, int(rows[0].get("row_idx", idx)), rows[0]["row"], seed)
+        picked = rows[:1] if single else [rows[i - offset] for i in wanted]
+        if not picked:
+            raise ConnectionError(f"{bench['label']} returned no rows.")
+        items = [normalize_row(benchmark_id, int(r.get("row_idx", i)), r["row"], seed) for i, r in zip(wanted, picked)]
         with lock:
-            done[0] += 1
+            done[0] += len(items)
             if emit:
                 emit({"type": "status", "phase": "loading", "message": f"Loading {bench['label']} questions · {done[0]} of {n}",
                       "done": done[0], "total": n})
-        return item
+        return items
 
     try:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            return list(pool.map(fetch, indices))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return [item for page in pool.map(fetch, sorted(pages)) for item in page]
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise ConnectionError(f"{bench['label']} rows did not have the expected fields ({type(exc).__name__}: {exc}).") from exc
 
@@ -262,12 +318,26 @@ def wilson_interval(correct: int, total: int, z: float = 1.96) -> list[float] | 
 # --------------------------------------------------------------------------- running
 
 def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[str, Any]],
-               request: BenchmarkRunRequest, progress: Progress) -> dict[str, Any]:
+               request: BenchmarkRunRequest, progress: Progress,
+               deadline: float | None = None) -> dict[str, Any]:
     bench = BENCHMARKS[bench_id]
     label = f"{spec.provider}/{spec.model}"
     key = llm._resolve_key(db, spec)
     max_tokens = request.max_tokens or bench["max_tokens"]
     n = len(items)
+    spec._deadline = deadline
+
+    def cache_key(item: dict[str, Any]) -> str:
+        raw = f"{spec.provider}|{spec.base_url}|{spec.model}|{max_tokens}|{item['prompt']}"
+        return hashlib.sha256(raw.encode()).hexdigest()
+
+    keys = [cache_key(item) for item in items]
+    saved: dict[str, dict] = {}
+    if request.resume:
+        for start in range(0, n, 500):
+            for found in db.query(BenchmarkAnswer).filter(BenchmarkAnswer.key.in_(keys[start:start + 500])):
+                saved[found.key] = found.result
+    fresh: dict[int, dict] = {}
     progress.status("inference", f"Asking {label} · {bench['label']}", model=label)
     live = {"correct": 0, "answered": 0}
     lock = threading.Lock()
@@ -279,7 +349,10 @@ def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[
                "in_tokens": 0, "out_tokens": 0, "cost_usd": None}
         started = time.perf_counter()
         try:
-            result = llm._call_model(spec, item["prompt"], "", max_tokens, key)
+            result = saved.get(keys[index])
+            if result is None:
+                result = llm._call_model(spec, item["prompt"], "", max_tokens, key)
+                fresh[index] = result
             latency = result.get("latency_s") or time.perf_counter() - started
             extracted, correct = score_response(bench["kind"], item, result["text"])
             row.update({"response": result["text"], "extracted": extracted, "correct": correct, "latency_s": latency,
@@ -292,6 +365,9 @@ def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[
                 counts = dict(live)
             progress.tick("inference", label, n, index=index, ok=True, correct=correct, latency_s=round(latency, 3),
                           running_accuracy=round(acc, 4), correct_so_far=counts["correct"], answered=counts["answered"])
+        except OutOfBudget as exc:
+            row.update({"error": f"Not run: {exc}", "skipped": True})
+            progress.tick("inference", label, n, index=index, ok=False, error=row["error"])
         except ConnectionError as exc:
             row.update({"error": str(exc), "latency_s": time.perf_counter() - started})
             progress.tick("inference", label, n, index=index, ok=False, error=str(exc)[:300])
@@ -303,16 +379,21 @@ def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[
         for future in as_completed(futures):
             index, row = future.result()
             rows[index] = row
+            if index in fresh:  # save as we go; Stop or a crash keeps the finished answers
+                db.merge(BenchmarkAnswer(key=keys[index], result=fresh[index]))
+                db.commit()
     results = [r for r in rows if r is not None]
 
     correct = sum(r["correct"] for r in results)
-    answered = [r for r in results if not r["error"]]
+    ran = [r for r in results if not r.get("skipped")]
+    done, skipped = len(ran), n - len(ran)
+    answered = [r for r in ran if not r["error"]]
     running, c = [], 0
-    for i, r in enumerate(results, start=1):
+    for i, r in enumerate(ran, start=1):
         c += int(r["correct"])
         running.append(round(c / i, 4))
     by_subject: dict[str, list[int]] = {}
-    for r in results:
+    for r in ran:
         if r["subject"]:
             by_subject.setdefault(r["subject"], []).append(int(r["correct"]))
     subjects = {s: {"accuracy": round(sum(v) / len(v), 4), "n": len(v)} for s, v in by_subject.items()}
@@ -321,7 +402,7 @@ def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[
     costs = [r["cost_usd"] for r in results if r["cost_usd"] is not None]
     wall = sum(latencies)
     performance = {
-        "requests": n, "errors": n - len(answered),
+        "requests": done, "errors": done - len(answered),
         "latency_s_mean": llm._safe_mean(latencies), "latency_s_p50": llm._percentile(latencies, 0.5),
         "latency_s_p95": llm._percentile(latencies, 0.95),
         "tokens_per_s_mean": (out_tokens / wall) if wall > 0 and out_tokens else None,
@@ -338,8 +419,9 @@ def _run_model(db: Session, spec: LLMModelSpec, bench_id: str, items: list[dict[
         }
     return {
         "model": label, "provider": spec.provider, "model_id": spec.model,
-        "accuracy": round(correct / n, 4), "correct": correct, "total": n, "errors": n - len(answered),
-        "accuracy_ci95": wilson_interval(correct, n),
+        "accuracy": round(correct / done, 4) if done else 0.0, "correct": correct, "total": done,
+        "errors": done - len(answered), "skipped": skipped, "reused": sum(k in saved for k in keys),
+        "accuracy_ci95": wilson_interval(correct, done),
         "accuracy_answered": round(correct / len(answered), 4) if answered else None,
         "running_accuracy": running, "subjects": subjects, "answer_distribution": answer_distribution,
         "performance": performance, "items": results,
@@ -355,18 +437,23 @@ def run_benchmark(db: Session, request: BenchmarkRunRequest, emit: Callable[[dic
         llm._resolve_key(db, spec)
         if spec.provider == "custom":
             llm._custom_chat_url(spec.base_url)
-    n = min(request.n_questions, 200)
+    n = request.n_questions
     progress = Progress(emit, n * len(request.models), cancel)
     progress.emit({"type": "start", "kind": "benchmark", "benchmark": bench["label"], "total": n * len(request.models),
                    "items": n, "models": [f"{m.provider}/{m.model}" for m in request.models]})
     llm.attach(request.models, progress)
-    llm.check_daily_budget(db, [(spec, n) for spec in request.models])
     llm.check_models(db, list(request.models), progress)
     progress.status("loading", f"Loading {bench['label']} questions from Hugging Face")
     items = load_items(request.benchmark, n, request.seed, progress.emit)
     progress.check()
     started_at = datetime.datetime.utcnow()
-    results = [_run_model(db, spec, request.benchmark, items, request, progress) for spec in request.models]
+    n = len(items)
+    progress.total = max(n * len(request.models), 1)
+    end = time.monotonic() + request.time_limit_min * 60 if request.time_limit_min else None
+    results = []
+    for position, spec in enumerate(request.models):  # each model gets an equal share of the time left
+        deadline = time.monotonic() + (end - time.monotonic()) / (len(request.models) - position) if end else None
+        results.append(_run_model(db, spec, request.benchmark, items, request, progress, deadline))
     progress.check()
 
     progress.status("saving", "Saving results")
@@ -376,7 +463,7 @@ def run_benchmark(db: Session, request: BenchmarkRunRequest, emit: Callable[[dic
             name=f"{res['model']} · {bench['label']}", task_type="benchmark",
             dataset_info={"benchmark": request.benchmark, "dataset": bench["dataset"], "n_questions": n, "seed": request.seed},
             metrics={"accuracy": res["accuracy"], "accuracy_ci95": res["accuracy_ci95"], "correct": res["correct"],
-                     "total": res["total"], "errors": res["errors"], "performance": res["performance"], "subjects": res["subjects"]},
+                     "total": res["total"], "errors": res["errors"], "skipped": res["skipped"], "performance": res["performance"], "subjects": res["subjects"]},
             extra_metadata={"provider": res["provider"], "model_id": res["model_id"], "started_at": started_at.isoformat() + "Z"},
         )
         db.add(experiment)

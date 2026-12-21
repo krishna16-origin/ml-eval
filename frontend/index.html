@@ -885,6 +885,8 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
 .price-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .price-row input{font-size:12px}
 .sec-title{margin:6px 0 -4px;font-size:15px}
+/* backend connection details are not shown to visitors */
+#apiBtn,#apiDlg,.hook-banner,.backend-only{display:none!important}
 </style>
 </head>
 <body data-mode="traditional">
@@ -1266,10 +1268,10 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
 <!-- ============================ API KEYS & SETTINGS (FRONTEND + HOOK) ============================ -->
 <section id="mode-settings" hidden>
   <div class="lead"><h1>API Keys &amp; Settings</h1>
-    <p class="muted">Manage your backend connection, provider keys, and default evaluation preferences.</p></div>
+    <p class="muted">Manage your provider keys and default evaluation preferences.</p></div>
 
   <div class="stack">
-    <div class="card stack">
+    <div class="card stack backend-only">
       <h2>Backend API connection</h2>
       <p class="muted small">Uses your existing OpenEval backend URL and <code>/health</code> check.</p>
       <div class="input-btn">
@@ -1280,14 +1282,14 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(4px)}
 
     <div class="card stack">
       <div class="row" style="justify-content:space-between">
-        <div><h2>Provider API keys</h2><p class="muted small">Saving uses <code>/api/v1/settings/api-keys</code>. Removal calls <code>BackendHooks.deleteApiKey</code>.</p></div>
+        <div><h2>Provider API keys</h2><p class="muted small">Keys are used when a model card has no key of its own.</p></div>
       </div>
       <div id="providerSettingsGrid" class="provider-grid"></div>
     </div>
 
     <div class="card stack">
       <h2>Default evaluation preferences</h2>
-      <p class="muted small">Applied immediately to LLM evaluation controls. Connect <code>BackendHooks.saveWorkspaceSettings</code> to persist server-side.</p>
+      <p class="muted small">Applied immediately to LLM evaluation controls.</p>
       <div class="grid2">
         <label class="f">Default max output tokens<input type="number" id="setMaxTok" value="512" min="16" max="4096" /></label>
         <label class="f">Default parallel requests<input type="number" id="setConc" value="4" min="1" max="8" /></label>
@@ -1323,7 +1325,7 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { } }
 };
 const API = {
-  base: store.get('openeval.api') || (location.hostname.endsWith('onrender.com') || location.hostname === '127.0.0.1' || location.hostname === 'localhost'
+  base: (location.hostname.endsWith('onrender.com') || location.hostname === '127.0.0.1' || location.hostname === 'localhost'
     ? location.origin : (location.protocol === 'file:' ? 'http://127.0.0.1:8000' : 'https://ml-eval-2.onrender.com'))
 };
 
@@ -1334,7 +1336,7 @@ async function api(path, { method = 'GET', json, form, signal } = {}) {
       method, signal, body: form || (json ? JSON.stringify(json) : undefined),
       headers: json ? { 'Content-Type': 'application/json' } : undefined
     });
-  } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
+  } catch { throw new Error('The service is unavailable right now. Please try again in a minute.'); }
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     let d = body && body.detail;
@@ -2014,7 +2016,7 @@ async function streamNDJSON(path, body, onEvent, signal) {
   let res;
   try {
     res = await fetch(API.base.replace(/\/$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
-  } catch { throw new Error('Cannot reach the backend. Check that it is running and the address is right (top right).'); }
+  } catch { throw new Error('The service is unavailable right now. Please try again in a minute.'); }
   if (!res.ok) {
     const b = await res.json().catch(() => null);
     let d = b && b.detail;

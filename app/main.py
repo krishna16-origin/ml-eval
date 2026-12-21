@@ -7,6 +7,7 @@ Run locally (no Docker needed):
 Then open http://127.0.0.1:8000 for the dashboard or
 http://127.0.0.1:8000/docs for interactive API docs.
 """
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -27,7 +28,13 @@ from app.api.routes import (
 
 FRONTEND_INDEX = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
 
+# Interactive API docs stay hidden unless explicitly switched on.
+_docs = os.getenv("OPENEVAL_SHOW_DOCS") == "1"
+
 app = FastAPI(
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description=(
@@ -65,7 +72,6 @@ def on_startup():
 def api_info():
     return {
         "message": "OpenEval backend is running",
-        "docs": "/docs",
         "modules_live": ["classification", "regression", "llm_evaluation", "benchmarks", "experiments", "settings"],
         "modules_planned": [
             "rag_evaluation",

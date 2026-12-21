@@ -29,6 +29,7 @@ from app.models.answer import BenchmarkAnswer
 from app.models.experiment import Experiment
 from app.schemas.benchmark import BenchmarkRunRequest
 from app.schemas.llm import LLMModelSpec
+from app.services import code_runner
 from app.services import llm_eval_service as llm
 from app.services.rate_limiter import OutOfBudget
 from app.services.streaming import Progress
@@ -103,6 +104,11 @@ BENCHMARKS: dict[str, dict[str, Any]] = {
         "description": "Yes/no questions about a passage (Clark et al., 2019).",
         "url": "https://huggingface.co/datasets/google/boolq", "chance": 0.5, "max_tokens": 512,
     },
+    "mbpp": {
+        "label": "MBPP (coding)", "kind": "code", "dataset": "google-research-datasets/mbpp", "config": "sanitized", "split": "test",
+        "description": "Python programming tasks, scored by running their tests (needs OPENEVAL_ALLOW_CODE_EXEC=1).",
+        "url": "https://huggingface.co/datasets/google-research-datasets/mbpp", "chance": 0.0, "max_tokens": 1024,
+    },
 }
 
 
@@ -174,6 +180,11 @@ def normalize_row(benchmark_id: str, row_idx: int, row: dict[str, Any], seed: in
     kind = BENCHMARKS[benchmark_id]["kind"]
     if benchmark_id == "mmlu":
         return _mc_item(uid, row["question"], [str(c) for c in row["choices"]], int(row["answer"]), row.get("subject"))
+    if benchmark_id == "mbpp":
+        tests = list(row.get("test_imports") or []) + list(row["test_list"])
+        prompt = (f"Write a Python solution.\n\nTask: {row['prompt']}\nIt must pass this test:\n{row['test_list'][0]}\n\n"
+                  "Reply with only one Python code block.")
+        return {"id": uid, "subject": None, "prompt": prompt, "target": "all tests pass", "letters": None, "tests": tests}
     if benchmark_id == "mmlu_pro":
         return _mc_item(uid, row["question"], [str(o) for o in row["options"]], int(row["answer_index"]), row.get("category"))
     if benchmark_id == "sciq":
@@ -301,6 +312,9 @@ def score_response(bench_kind: str, item: dict[str, Any], response: str) -> tupl
         if value is None:
             return None, False
         return (f"{value:g}"), math.isclose(value, float(item["target"]), rel_tol=0, abs_tol=1e-4)
+    if bench_kind == "code":
+        ok = code_runner.passes(code_runner.extract_code(response), item["tests"])
+        return ("passed" if ok else "failed"), ok
     extracted = extract_bool(response)
     return extracted, extracted == item["target"]
 
@@ -433,6 +447,9 @@ def run_benchmark(db: Session, request: BenchmarkRunRequest, emit: Callable[[dic
     if request.benchmark not in BENCHMARKS:
         raise ValueError(f"Unknown benchmark '{request.benchmark}'. Choose one of: {', '.join(BENCHMARKS)}.")
     bench = BENCHMARKS[request.benchmark]
+    if bench["kind"] == "code" and not code_runner.enabled():
+        raise ValueError("Coding benchmarks run model-written code. Set OPENEVAL_ALLOW_CODE_EXEC=1 on a machine "
+                         "without secrets to enable them, or use the Coding test in LLM evaluation.")
     for spec in request.models:
         llm._resolve_key(db, spec)
         if spec.provider == "custom":

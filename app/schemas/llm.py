@@ -9,6 +9,7 @@ MetricModule = Literal[
     "reasoning",
     "rag",
     "safety",
+    "coding",
     "performance",
 ]
 

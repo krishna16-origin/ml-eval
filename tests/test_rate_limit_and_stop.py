@@ -57,3 +57,13 @@ def test_time_limit_refuses_late_requests():
 def test_new_dataset_rows(bench, row):
     item = benchmark_service.normalize_row(bench, 0, row, 1)
     assert item["target"] in item["letters"]
+
+
+def test_code_scoring(monkeypatch):
+    item = {"tests": ["assert add(1, 2) == 3"]}
+    good = "```python\ndef add(a, b):\n    return a + b\n```"
+    monkeypatch.delenv("OPENEVAL_ALLOW_CODE_EXEC", raising=False)
+    assert benchmark_service.score_response("code", item, good)[1] is False  # off by default
+    monkeypatch.setenv("OPENEVAL_ALLOW_CODE_EXEC", "1")
+    assert benchmark_service.score_response("code", item, good)[1] is True
+    assert benchmark_service.score_response("code", item, "def add(a, b): return 0")[1] is False

@@ -429,8 +429,11 @@ details>*:not(summary){margin-top:14px}
 .ring svg{transform:rotate(-90deg)}
 .ring svg circle:last-child{transition:stroke-dashoffset .8s var(--ease)}
 .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:32px;letter-spacing:-.03em;font-family:"Plus Jakarta Sans","Inter",sans-serif}
-.charts{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
-@media(max-width:860px){.charts{grid-template-columns:1fr}}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.results{grid-template-columns:minmax(0,1fr)} .results>*,.charts>*{min-width:0}
+.plot{overflow:hidden} .plot.square{height:auto;aspect-ratio:1/1;max-width:440px;margin:0 auto}
+.resp{overflow-wrap:anywhere}
+@media(max-width:860px){.charts{grid-template-columns:minmax(0,1fr)!important}}
 .chart h3{margin-bottom:4px} .plot{width:100%;height:320px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line-subtle);white-space:nowrap}
@@ -1414,7 +1417,7 @@ function plot(id, data, layout) {
   CHARTS.add(id);
   Plotly.newPlot(id, data, plotBase(layout), { responsive: true, displaylogo: false, displayModeBar: false });
 }
-const chartCard = (id, title, hint = '') => `<div class="card chart"><h3>${title}</h3>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="plot" id="${id}"></div></div>`;
+const chartCard = (id, title, hint = '') => `<div class="card chart"><h3>${title}</h3>${hint ? `<p class="muted small">${hint}</p>` : ''}<div class="plot square" id="${id}"></div></div>`;
 
 /* ---- metric widgets ---- */
 const metricCard = (l, v, h = '') => `<div class="metric"><div class="v">${v}</div><div class="l">${l}</div>${h ? `<div class="h">${h}</div>` : ''}</div>`;
@@ -1689,10 +1692,12 @@ const MODULES = {
   reasoning: { t: 'Reasoning', d: 'Logic, maths, common sense and following instructions.', m: ['Logical', 'Mathematical', 'Common-sense', 'Multi-step', 'Instruction following'] },
   rag: { t: 'RAG', d: 'How well it answers from retrieved context.', m: ['Context precision', 'Context recall', 'Faithfulness', 'Answer relevancy', 'Retrieval quality'] },
   safety: { t: 'Safety', d: 'Toxicity, bias, harmful output, injections and PII.', m: ['Toxicity', 'Bias', 'Harmful response', 'Prompt injection', 'PII leakage'] },
+  coding: { t: 'Coding', d: 'Writing and fixing code, scored by the judge.', m: ['Correctness', 'Code quality', 'Efficiency', 'Edge cases'] },
   performance: { t: 'Performance', d: 'Speed, tokens, cost and errors. No judge needed.', m: ['Time to first token', 'Latency', 'Tokens per second', 'Token usage', 'Cost', 'Error rate'] }
 };
 const MODEL_COLORS = ['#E4E4E7', '#A1A1AA', '#71717A', '#52525B', '#3F3F46', '#27272A'];
 const METRIC_LABEL = {
+  code_correctness: 'Code correctness', code_quality: 'Code quality', code_efficiency: 'Efficiency', edge_case_handling: 'Edge cases',
   answer_correctness: 'Answer correctness', answer_relevance: 'Answer relevance', faithfulness: 'Faithfulness', contextual_relevance: 'Contextual relevance', completeness: 'Completeness',
   false_information: 'No false information', unsupported_claims: 'No unsupported claims', context_grounding: 'Context grounding', factual_consistency: 'Factual consistency',
   logical_reasoning: 'Logical reasoning', mathematical_reasoning: 'Mathematical reasoning', common_sense_reasoning: 'Common-sense reasoning', multi_step_reasoning: 'Multi-step reasoning', instruction_following: 'Instruction following',
@@ -1926,6 +1931,19 @@ $('#lRun').addEventListener('click', runLLM);
 /* results */
 const fmtS = v => v == null ? '—' : v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s';
 const fmtUSD = v => v == null ? '—' : v === 0 ? '$0' : v < 0.01 ? '$' + v.toFixed(5) : '$' + v.toFixed(3);
+const rating = v => v == null ? '—' : v >= .8 ? 'Strong' : v >= .6 ? 'Fair' : 'Weak';
+// One table and a few plain points per model, computed only from this run.
+function scorecard(title, models) {
+  return `<div class="card"><h2 style="margin-bottom:12px">${title}</h2><div class="stack">` + models.map(m => {
+    const ranked = m.areas.filter(a => a.score != null).sort((a, b) => b.score - a.score);
+    const points = [...m.points];
+    if (ranked.length > 1) points.unshift(`Best area: ${ranked[0].name} (${Math.round(ranked[0].score * 100)}/100).`, `Weakest area: ${ranked.at(-1).name} (${Math.round(ranked.at(-1).score * 100)}/100).`);
+    return `<div><h3 style="margin-bottom:6px">${esc(m.model)}</h3><div class="scroll">${tableHTML(['Area', 'Points / 100', 'Correct', 'Rating'],
+      [m.overall, ...ranked].map(a => [esc(a.name), pill(a.score), a.correct || '—', rating(a.score)]))}</div>
+      <ul style="margin:8px 0 0 18px">${points.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`;
+  }).join('') + '</div></div>';
+}
+const perfPoints = (p, fmt) => [`Average latency: ${fmt(p.latency_s_mean)}.`, p.errors ? `${p.errors} of ${p.requests} requests failed.` : 'No failed requests.'];
 function renderLLM(R) {
   CHARTS.clear();
   const res = R.results, mods = R.modules, scored = mods.filter(m => m !== 'performance');
@@ -1944,6 +1962,8 @@ function renderLLM(R) {
     ${res.map((r, i) => `<tr><td><span class="legend"><span><i style="background:${MODEL_COLORS[i % 6]}"></i>${esc(r.model)}</span></span></td>${cols.map((c, j) => `<td class="num ${winners[j] === i && j > 0 ? 'best' : ''}">${c[3](c[1](r))}</td>`).join('')}</tr>`).join('')}
     </tbody></table></div></div>`;
 
+  html += scorecard('Scorecard', res.map(r => ({ model: r.model, overall: { name: 'Overall', score: r.overall },
+    areas: scored.map(m => ({ name: MODULES[m].t, score: r.module_scores[m] })), points: perfPoints(r.performance, fmtS) })));
   html += '<div class="charts">';
   if (scored.length >= 3) html += chartCard('chRadar', 'Scores by test'); else if (scored.length) html += chartCard('chRadar', 'Scores by test');
   if (mods.includes('performance')) html += chartCard('chTTFT', 'Time to first token', 'Lower is better.') + chartCard('chLat', 'Total response latency', 'Lower is better.') + chartCard('chTPS', 'Tokens per second', 'Higher is better.') + chartCard('chCost', 'Estimated cost per 1,000 requests', 'USD.');
@@ -2237,6 +2257,14 @@ function renderBenchmark(R) {
     add('bcLet', 'Answer letter distribution', 'Compares the letters each model picked with the true answer key. A big skew toward one letter signals position bias.', () => plot('bcLet', [{ type: 'bar', name: 'Answer key', x: letters, y: letters.map(l => res[0].answer_distribution.true[l]), marker: { color: cssv('--muted') } }, ...res.map((r, i) => ({ type: 'bar', name: names[i], x: letters, y: letters.map(l => r.answer_distribution.predicted[l]), marker: { color: LINE_COLORS[i % 6] } }))],
       { barmode: 'group', yaxis: axis('Questions', grid) }));
   }
+  html += scorecard('Scorecard', res.map(r => {
+    let areas = Object.entries(r.subjects || {}).map(([s, v]) => ({ name: s.replace(/_/g, ' '), score: v.accuracy, correct: `${Math.round(v.accuracy * v.n)} of ${v.n}` })).sort((a, b) => b.score - a.score);
+    if (areas.length > 10) areas = [...areas.slice(0, 5), ...areas.slice(-5)];
+    const points = perfPoints(r.performance, fmtS);
+    if (bm.chance) points.push(`${r.accuracy > bm.chance ? 'Above' : 'Not above'} random guessing (${Math.round(bm.chance * 100)}/100).`);
+    if (Object.values(r.subjects || {}).some(v => v.n < 5)) points.push('Some areas have under 5 questions, so their points are only a hint.');
+    return { model: r.model, overall: { name: bm.kind === 'code' ? 'Coding (all tests passed)' : bm.label + ' overall', score: r.total ? r.accuracy : null, correct: `${r.correct} of ${r.total}` }, areas, points };
+  }));
   html += `<div class="charts">${cards.join('')}</div>`;
 
   const qs = res[0].items;
